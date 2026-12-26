@@ -22,6 +22,7 @@
   #canvasWrap { position:fixed; inset:0; overflow:hidden; cursor:grab; }
   #world { position:absolute; left:0; top:0; width:4000px; height:3000px; transform-origin:0 0; }
   #edges { position:absolute; inset:0; width:4000px; height:3000px; pointer-events:none; }
+  #edgeLabels { position:absolute; inset:0; width:4000px; height:3000px; pointer-events:none; z-index:6; }
   .node { position:absolute; width:220px; background:#161d42f2; border:1px solid #4a5ac0; border-radius:14px; padding:10px 12px;
     box-shadow:0 8px 28px #0009; cursor:move; user-select:none; }
   .node.selected { border-color:#ffd479; box-shadow:0 0 0 2px #ffd47966, 0 8px 28px #0009; }
@@ -126,7 +127,7 @@
 <div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
-<div id="canvasWrap"><div id="world"><svg id="edges"></svg><div id="nodes"></div></div></div>
+<div id="canvasWrap"><div id="world"><svg id="edges"></svg><div id="nodes"></div><svg id="edgeLabels"></svg></div></div>
 
 <div id="detail">
   <input id="dTitle" placeholder="标题">
@@ -250,10 +251,16 @@ function render() {
       <div class="by">${esc(n.author)} · v${n.version}</div>
     </div>`).join('');
   const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
-  $('edges').innerHTML = canvas.edges.filter(e => byId[e.from] && byId[e.to]).map(e => {
+  const visEdges = canvas.edges.filter(e => byId[e.from] && byId[e.to]);
+  $('edges').innerHTML = visEdges.map(e => {
     const a = byId[e.from], b = byId[e.to];
-    return `<line x1="${a.x + 110}" y1="${a.y + 40}" x2="${b.x + 110}" y2="${b.y + 40}" stroke="#7f8cd6" stroke-width="2" stroke-dasharray="5 4" opacity="0.8"/>
-      ${e.label ? `<text x="${(a.x + b.x) / 2 + 110}" y="${(a.y + b.y) / 2 + 36}" fill="#aab6ff" font-size="12" text-anchor="middle">${esc(e.label)}</text>` : ''}`;
+    return `<line x1="${a.x + 110}" y1="${a.y + 40}" x2="${b.x + 110}" y2="${b.y + 40}" stroke="#7f8cd6" stroke-width="2" stroke-dasharray="5 4" opacity="0.8"/>`;
+  }).join('');
+  $('edgeLabels').innerHTML = visEdges.filter(e => e.label).map(e => {
+    const a = byId[e.from], b = byId[e.to];
+    const mx = (a.x + b.x) / 2 + 110, my = (a.y + b.y) / 2 + 40;
+    const w = Math.max(34, String(e.label).length * 14 + 16);
+    return `<g><rect x="${mx - w / 2}" y="${my - 11}" width="${w}" height="22" rx="11" fill="#1a2250" stroke="#4a5ac0"/><text x="${mx}" y="${my + 4}" fill="#dfe5ff" font-size="12" text-anchor="middle">${esc(e.label)}</text></g>`;
   }).join('');
   $('chatBody').innerHTML = canvas.messages.map(m => `<div class="m"><span class="who">${esc(m.author)}</span>${esc(m.text)}</div>`).join('');
   $('chatBody').scrollTop = $('chatBody').scrollHeight;

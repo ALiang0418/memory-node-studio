@@ -27,7 +27,7 @@ const NODE_TYPES = ['idea', 'script', 'asset', 'storyboard', 'prompt', 'video', 
 const NODE_TYPE_LABELS = { idea: '想法', script: '剧本', asset: '资产', storyboard: '分镜', prompt: '提示词', video: '视频', image: '图片', note: '笔记' };
 
 // ---------- 数据层：JSON + 写队列 + 原子落盘 + .bak ----------
-let db = { nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [] };
+let db = { nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {} };
 function loadDb() {
   try {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
@@ -285,7 +285,7 @@ async function handleMcp(actor, msg, base) {
 function exportData() {
   return {
     app: 'memory-node-studio', formatVersion: 1, exportedAt: new Date().toISOString(),
-    nodes: db.nodes, edges: db.edges, messages: db.messages,
+    nodes: db.nodes, edges: db.edges, messages: db.messages, assets: db.assets || {},
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, createdAt: a.createdAt })),
     // 不导出 tokens / audit：令牌不进备份文件
   };
@@ -316,7 +316,7 @@ function importData(actor, payload, mode) {
     saveDb(); broadcastCanvas();
     return { ok: true, mode, addedNodes: added.length, totalNodes: db.nodes.length };
   }
-  db.nodes = nodes; db.edges = edges; if (messages.length) db.messages = messages;
+  db.nodes = nodes; db.edges = edges; if (messages.length) db.messages = messages; if (data.assets && typeof data.assets === 'object') db.assets = data.assets;
   audit(actor, 'import_replace', `${nodes.length} 节点`);
   saveDb(); broadcastCanvas();
   return { ok: true, mode: 'replace', totalNodes: db.nodes.length, totalEdges: db.edges.length };
@@ -372,6 +372,13 @@ const server = http.createServer(async (req, res) => {
       if (!out) { res.writeHead(202); return res.end(); }
       return sendJson(res, 200, out);
     }
+    const assetMatch = url.pathname.match(/^\/assets\/([\w-]+)$/);
+    if (req.method === 'GET' && assetMatch) {
+      const a = (db.assets || {})[assetMatch[1]];
+      if (!a) return sendJson(res, 404, { error: '图片不存在' });
+      res.writeHead(200, { 'Content-Type': a.mime || 'image/png', 'Cache-Control': 'public, max-age=86400' });
+      return res.end(Buffer.from(a.data, 'base64'));
+    }
     // 以下 REST 均需鉴权
     if (url.pathname.startsWith('/api/')) {
       const actor = authFrom(req, url);
@@ -402,6 +409,14 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && url.pathname === '/api/agents') return sendJson(res, 200, registerAgent(body.name, body.platform));
       if (req.method === 'POST' && url.pathname === '/api/heartbeat') return sendJson(res, 200, heartbeat(actor.name));
       if (req.method === 'POST' && url.pathname === '/api/kick') return sendJson(res, 200, kickMember(actor.name, body.name));
+      if (req.method === 'POST' && url.pathname === '/api/assets') {
+        const m = String(body.dataUrl || '').match(/^data:(image\/[\w.+-]+);base64,([A-Za-z0-9+/=]+)$/);
+        if (!m) return sendJson(res, 400, { error: '需要 dataUrl 图片' });
+        if (m[2].length > 8e6) return sendJson(res, 413, { error: '图片太大' });
+        const id = uid(); db.assets = db.assets || {}; db.assets[id] = { mime: m[1], data: m[2], name: String(body.name || '').slice(0, 120) };
+        audit(actor.name, 'upload_asset', body.name || id); saveDb();
+        return sendJson(res, 201, { id, url: '/assets/' + id });
+      }
       if (req.method === 'POST' && url.pathname === '/api/nodes') return sendJson(res, 201, addNode(actor.name, body));
       if (req.method === 'POST' && url.pathname === '/api/create') {
         const c = localCreate(body.prompt, body.type);

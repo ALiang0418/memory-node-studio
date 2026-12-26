@@ -1,0 +1,158 @@
+'use strict';
+/* 自测：启动服务 → 健康检查 → 邀请码鉴权 → 加节点/聊天/连线 → SSE 实时推送 → MCP HTTP 与 stdio */
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const PORT = 18787;
+const BASE = `http://127.0.0.1:${PORT}`;
+const CODE = 'test-invite-code';
+const dataFile = path.join(os.tmpdir(), `memory-node-test-${Date.now()}.json`);
+let passed = 0, failed = 0;
+function check(name, cond, extra = '') {
+  if (cond) { passed++; console.log('  ✓', name); }
+  else { failed++; console.log('  ✗', name, extra); }
+}
+async function req(pathname, opts = {}) {
+  const r = await fetch(BASE + pathname, { ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  const data = await r.json().catch(() => ({}));
+  return { status: r.status, data };
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function main() {
+  const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', INVITE_CODE: CODE, DATA_FILE: dataFile },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let serverLog = '';
+  server.stdout.on('data', d => { serverLog += d; });
+  server.stderr.on('data', d => { serverLog += d; });
+  try {
+    for (let i = 0; i < 50; i++) { try { const h = await req('/health'); if (h.data.ok) break; } catch { await sleep(100); } }
+
+    console.log('[健康检查]');
+    const health = await req('/health');
+    check('GET /health ok', health.status === 200 && health.data.ok === true, JSON.stringify(health.data));
+    const page = await fetch(BASE + '/');
+    const html = await page.text();
+    check('画布页面含聊天栏与创作对话框', html.includes('聊天栏') && html.includes('createBar'));
+
+    console.log('[邀请码鉴权]');
+    const noAuth = await req('/api/canvas');
+    check('无令牌读画布被拒 401', noAuth.status === 401);
+    const badJoin = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: '路人', code: 'wrong' }) });
+    check('错误邀请码被拒 401', badJoin.status === 401);
+    const join = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: 'ALiang', code: CODE }) });
+    check('邀请码换短时令牌', join.status === 200 && !!join.data.token && join.data.expiresInHours === 24);
+    const auth = { Authorization: 'Bearer ' + join.data.token };
+
+    console.log('[节点 / 聊天 / 连线 / 版本号]');
+    const n1 = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'idea', title: '第一颗星', content: '朋友都是记忆上的节点' }) });
+    check('加节点署名+version=1', n1.status === 201 && n1.data.author === 'ALiang' && n1.data.version === 1);
+    const created = await req('/api/create', { method: 'POST', headers: auth, body: JSON.stringify({ prompt: '写一个分镜：出租屋夜', parentId: n1.data.id }) });
+    check('创作对话框生成分镜节点自动上画布', created.status === 201 && created.data.type === 'storyboard');
+    const canvas1 = await req('/api/canvas', { headers: auth });
+    check('生成节点已连线到父节点', canvas1.data.edges.some(e => e.from === n1.data.id && e.to === created.data.id));
+    const chat = await req('/api/messages', { method: 'POST', headers: auth, body: JSON.stringify({ text: '开张了' }) });
+    check('聊天发送', chat.status === 201 && chat.data.author === 'ALiang');
+    const stale = await req('/api/nodes/' + n1.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ title: '改名', version: 99 }) });
+    check('旧版本号更新被拒 409', stale.status === 409);
+    const fresh = await req('/api/nodes/' + n1.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ title: '第一颗星（改）', version: 1 }) });
+    check('正确版本号更新成功 version=2', fresh.status === 200 && fresh.data.version === 2);
+    const video = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'video', title: '成片', url: 'https://example.com/a.mp4' }) });
+    check('视频节点 URL 嵌入', video.status === 201 && video.data.url.includes('.mp4'));
+
+    console.log('[SSE 实时推送]');
+    const sseText = await new Promise(async (resolve) => {
+      const ctrl = new AbortController();
+      const r = await fetch(BASE + '/api/events?token=' + join.data.token, { signal: ctrl.signal });
+      const reader = r.body.getReader();
+      let buf = '';
+      const timer = setTimeout(() => { ctrl.abort(); resolve(buf); }, 4000);
+      (async () => {
+        await sleep(300);
+        await req('/api/messages', { method: 'POST', headers: auth, body: JSON.stringify({ text: '实时消息测试' }) });
+      })();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += Buffer.from(value).toString();
+          if (buf.includes('实时消息测试')) { clearTimeout(timer); ctrl.abort(); resolve(buf); break; }
+        }
+      } catch { resolve(buf); }
+    });
+    check('SSE 收到实时聊天推送', sseText.includes('实时消息测试'));
+    check('SSE 含在线人数', sseText.includes('ALiang'));
+
+    console.log('[agent 独立令牌 + 审计]');
+    const reg = await req('/api/agents', { method: 'POST', headers: { 'x-invite-code': CODE }, body: JSON.stringify({ name: 'WorkBuddy小助手', platform: 'WorkBuddy' }) });
+    check('agent 登记领独立令牌', reg.status === 200 && !!reg.data.token);
+    const agentNode = await req('/api/nodes', { method: 'POST', headers: { Authorization: 'Bearer ' + reg.data.token }, body: JSON.stringify({ type: 'script', title: '她写的剧本', content: '…' }) });
+    check('agent 用独立令牌加节点并署名', agentNode.status === 201 && agentNode.data.author === 'WorkBuddy小助手');
+    const audit = await req('/api/audit', { headers: auth });
+    check('审计日志有记录', audit.data.audit.length >= 5 && audit.data.audit.some(a => a.action === 'add_node'));
+
+
+    console.log('[数据导出 / 导入]');
+    const noAuthExport = await req('/api/export');
+    check('未鉴权导出被拒 401', noAuthExport.status === 401);
+    const exp = await req('/api/export', { headers: auth });
+    check('导出含节点/连线且不含令牌', exp.status === 200 && exp.data.nodes.length >= 4 && exp.data.edges.length >= 1 && !JSON.stringify(exp.data).includes('tokens'));
+    const impBad = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: { foo: 1 } }) });
+    check('坏备份导入被拒 400', impBad.status === 400);
+    const imp = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: exp.data }) });
+    check('导入覆盖恢复成功', imp.status === 200 && imp.data.totalNodes === exp.data.nodes.length);
+    const impMerge = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'merge', data: exp.data }) });
+    check('导入 merge 不重复加节点', impMerge.status === 200 && impMerge.data.addedNodes === 0);
+    const canvasAfter = await req('/api/canvas', { headers: auth });
+    check('导入后画布节点齐全', canvasAfter.data.nodes.length === exp.data.nodes.length);
+    check('render.yaml 存在且含 free/healthCheck', (() => { try { const y = fs.readFileSync(path.join(__dirname, '..', 'render.yaml'), 'utf8'); return y.includes('plan: free') && y.includes('healthCheckPath: /health') && y.includes('sync: false'); } catch { return false; } })());
+    check('页面含空状态/头像/导出按钮', html.includes('画布还是空的') && html.includes('avatars') && html.includes('exportBtn'));
+
+    console.log('[MCP HTTP + MCP Apps]');
+    const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
+    const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    check('MCP initialize 固定协议版本', init.result && init.result.protocolVersion === '2025-06-18');
+    const tools = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    const names = tools.result.tools.map(t => t.name);
+    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat'].every(n => names.includes(n)), names.join(','));
+    const openTool = tools.result.tools.find(t => t.name === 'open_canvas');
+    check('open_canvas 带 MCP Apps ui 资源', openTool._meta.ui.resourceUri === 'ui://memory-node/canvas');
+    const res = await mcp({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://memory-node/canvas' } });
+    const content = res.result.contents[0];
+    check('ui:// 资源 mime 正确', content.mimeType === 'text/html;profile=mcp-app');
+    check('ui 资源含画布界面 + CSP', content.text.includes('回忆节点创作空间') && !!content._meta.ui.csp);
+    const call = await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'add_node', arguments: { type: 'prompt', title: 'MCP 放的提示词', content: '…' } } });
+    check('MCP tools/call 加节点', !!call.result && call.result.structuredContent.title === 'MCP 放的提示词');
+    const unauthCall = await mcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_canvas', arguments: {} } }, {});
+    check('MCP 未鉴权调用被拒', !!unauthCall.error);
+
+    console.log('[MCP stdio]');
+    const stdioOut = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [path.join(__dirname, '..', 'mcp.js')], {
+        env: { ...process.env, MEMORY_NODE_URL: BASE, MEMORY_NODE_CODE: CODE, MEMORY_NODE_NAME: 'stdio-agent' },
+      });
+      let buf = '';
+      child.stdout.on('data', d => { buf += d; });
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\n');
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) + '\n');
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'send_chat', arguments: { text: 'stdio agent 报到' } } }) + '\n');
+      setTimeout(() => { child.kill(); resolve(buf); }, 2500);
+    });
+    check('stdio initialize+tools/list+call', stdioOut.includes('memory-node-studio') && stdioOut.includes('open_canvas') && stdioOut.includes('stdio agent 报到'));
+
+    console.log('[数据落盘]');
+    await sleep(300);
+    check('db.json 已写入', fs.existsSync(dataFile) && JSON.parse(fs.readFileSync(dataFile, 'utf8')).nodes.length >= 4);
+    check('.bak 备份存在', fs.existsSync(dataFile + '.bak'));
+  } finally {
+    server.kill();
+    for (const f of [dataFile, dataFile + '.bak', dataFile + '.tmp']) { try { fs.unlinkSync(f); } catch {} }
+  }
+  console.log(`\n自测结果：${passed} 通过，${failed} 失败`);
+  if (failed) { console.log(serverLog); process.exit(1); }
+}
+main().catch(e => { console.error(e); process.exit(1); });

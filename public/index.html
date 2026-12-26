@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>回忆节点创作空间</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; background:#0b1026; color:#e8ecff; }
+  #stars { position:fixed; inset:0; background:
+    radial-gradient(1px 1px at 12% 22%, #fff8, transparent), radial-gradient(1px 1px at 68% 14%, #fff6, transparent),
+    radial-gradient(1.5px 1.5px at 84% 42%, #fff7, transparent), radial-gradient(1px 1px at 34% 68%, #fff5, transparent),
+    radial-gradient(1px 1px at 52% 84%, #fff6, transparent), radial-gradient(1.5px 1.5px at 22% 88%, #fff5, transparent),
+    radial-gradient(900px 600px at 70% -10%, #2a3570, transparent), radial-gradient(700px 500px at 0% 110%, #3a2a5e, transparent), #0b1026; }
+  header { position:fixed; top:0; left:0; right:0; display:flex; align-items:center; gap:12px; padding:10px 16px; z-index:20;
+    background:linear-gradient(#0b1026ee, #0b102600); }
+  header h1 { font-size:17px; margin:0; letter-spacing:.08em; }
+  #online { font-size:12px; color:#aab6ff; }
+  header .sp { flex:1; }
+  button { background:#2a3570; color:#e8ecff; border:1px solid #4a5ac0; border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  button:hover { background:#36448c; }
+  #canvasWrap { position:fixed; inset:0; overflow:hidden; cursor:grab; }
+  #world { position:absolute; left:0; top:0; width:4000px; height:3000px; transform-origin:0 0; }
+  #edges { position:absolute; inset:0; width:4000px; height:3000px; pointer-events:none; }
+  .node { position:absolute; width:220px; background:#161d42f2; border:1px solid #4a5ac0; border-radius:14px; padding:10px 12px;
+    box-shadow:0 8px 28px #0009; cursor:move; user-select:none; }
+  .node.selected { border-color:#ffd479; box-shadow:0 0 0 2px #ffd47966, 0 8px 28px #0009; }
+  .node .tag { display:inline-block; font-size:11px; padding:1px 8px; border-radius:99px; background:#2a3570; color:#cdd6ff; margin-bottom:6px; }
+  .node h3 { margin:0 0 6px; font-size:14px; line-height:1.35; word-break:break-all; }
+  .node p { margin:0; font-size:12px; color:#b9c2f2; white-space:pre-wrap; max-height:120px; overflow:hidden; word-break:break-all; }
+  .node img, .node video { width:100%; border-radius:8px; margin-top:6px; display:block; }
+  .node .by { margin-top:8px; font-size:11px; color:#7f8cd6; }
+  /* 左下角聊天栏 */
+  #chat { position:fixed; left:14px; bottom:14px; width:300px; max-width:calc(100vw - 28px); z-index:30;
+    background:#121838f2; border:1px solid #36448c; border-radius:16px; overflow:hidden; }
+  #chatHead { padding:8px 12px; font-size:13px; display:flex; justify-content:space-between; cursor:pointer; background:#1a2250; }
+  #chatBody { height:180px; overflow-y:auto; padding:8px 12px; font-size:13px; }
+  #chatBody .m { margin:6px 0; line-height:1.45; }
+  #chatBody .who { color:#ffd479; margin-right:6px; }
+  #chatForm { display:flex; gap:6px; padding:8px; border-top:1px solid #2a3570; }
+  input, select, textarea { background:#0d1330; color:#e8ecff; border:1px solid #36448c; border-radius:8px; padding:8px 10px; font-size:14px; }
+  #chatInput { flex:1; min-width:0; }
+  /* 中间下方创作对话框 */
+  #createBar { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; z-index:30; width:min(640px, calc(100vw - 360px));
+    background:#121838f5; border:1px solid #4a5ac0; border-radius:18px; padding:10px; box-shadow:0 12px 40px #000a; }
+  #createBar .row { display:flex; gap:8px; }
+  #createInput { flex:1; min-width:0; }
+  #createHint { font-size:11px; color:#7f8cd6; margin-top:6px; }
+  @media (max-width: 860px) {
+    header { flex-wrap:wrap; padding:8px 10px; gap:8px; }
+    header h1 { font-size:15px; }
+    header button { padding:5px 9px; font-size:12px; }
+    /* 移动端：聊天栏贴底，创作框叠在它上方，互不遮挡；都留安全区 */
+    #chat { left:10px; right:10px; width:auto; bottom:calc(10px + env(safe-area-inset-bottom)); }
+    #chatBody { height:96px; }
+    #createBar { left:10px; right:10px; width:auto; transform:none;
+      bottom:calc(196px + env(safe-area-inset-bottom)); padding:8px; }
+    #createHint { display:none; }
+    #detail { right:10px; left:10px; width:auto; top:auto; bottom:calc(292px + env(safe-area-inset-bottom)); max-height:42vh; overflow-y:auto; }
+    .node { width:180px; }
+  }
+  /* 节点详情 */
+  #detail { position:fixed; right:14px; top:56px; width:300px; max-width:calc(100vw - 28px); z-index:30; display:none;
+    background:#121838f5; border:1px solid #4a5ac0; border-radius:16px; padding:14px; }
+  #detail textarea { width:100%; height:140px; resize:vertical; }
+  #detail input { width:100%; margin-bottom:8px; }
+  #detail .row { display:flex; gap:8px; margin-top:8px; }
+  /* 邀请码登录 */
+  #join { position:fixed; inset:0; z-index:50; display:flex; align-items:center; justify-content:center; background:#0b1026cc; }
+  #join .card { width:min(360px, calc(100vw - 40px)); background:#141b44; border:1px solid #4a5ac0; border-radius:20px; padding:26px; text-align:center; }
+  #join h2 { margin:0 0 6px; letter-spacing:.06em; }
+  #join p { color:#aab6ff; font-size:13px; }
+  #join input { width:100%; margin:8px 0; text-align:center; }
+  #join button { width:100%; padding:10px; font-size:15px; }
+  #joinErr { color:#ff9d9d; font-size:13px; min-height:18px; }
+  /* 在线头像 */
+  #avatars { display:flex; gap:4px; align-items:center; }
+  .avatar { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:12px; font-weight:700; color:#0b1026; border:2px solid #0b1026; }
+  .avatar.agent { border-radius:8px; }
+  /* 空状态引导 */
+  #empty { position:fixed; left:50%; top:42%; transform:translate(-50%,-50%); z-index:15; text-align:center;
+    color:#aab6ff; pointer-events:none; max-width:min(440px, calc(100vw - 40px)); display:none; }
+  #empty .big { font-size:34px; margin-bottom:8px; }
+  #empty h2 { margin:0 0 8px; font-size:19px; color:#e8ecff; letter-spacing:.06em; }
+  #empty p { margin:4px 0; font-size:13px; line-height:1.6; }
+  /* 加载 / 错误提示 toast */
+  #toast { position:fixed; left:50%; top:58px; transform:translateX(-50%) translateY(-8px); z-index:60;
+    background:#1a2250f5; border:1px solid #4a5ac0; color:#e8ecff; border-radius:12px; padding:9px 16px;
+    font-size:13px; opacity:0; pointer-events:none; transition:opacity .25s, transform .25s; max-width:calc(100vw - 32px); text-align:center; }
+  #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  #toast.err { border-color:#c04a4a; background:#3a1626f5; }
+  #loading { position:fixed; inset:0; z-index:55; display:none; align-items:center; justify-content:center;
+    background:#0b1026b8; color:#cdd6ff; font-size:15px; letter-spacing:.1em; }
+  .node.selected { border-color:#ffd479; box-shadow:0 0 0 3px #ffd47988, 0 0 24px #ffd47944, 0 8px 28px #0009; }
+  .node { transition:box-shadow .2s, border-color .2s; }
+  button:disabled { opacity:.55; cursor:wait; }
+
+</style>
+</head>
+<body>
+<div id="stars"></div>
+<header>
+  <h1>回忆节点创作空间</h1>
+  <span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
+  <span class="sp"></span>
+  <button id="addNodeBtn">＋ 放节点</button>
+  <button id="exportBtn" title="导出备份（防免费档丢数据）">导出备份</button>
+  <button id="importBtn" title="从备份文件恢复">导入</button>
+  <input id="importFile" type="file" accept="application/json,.json" hidden>
+  <button id="apiBtn">API 接入</button>
+</header>
+
+<div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
+  <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或点右上角「＋ 放节点」。朋友和 agent 放的东西会实时出现在这里。</p></div>
+<div id="toast"></div>
+<div id="loading">正在进入空间…</div>
+<div id="canvasWrap"><div id="world"><svg id="edges"></svg><div id="nodes"></div></div></div>
+
+<div id="detail">
+  <input id="dTitle" placeholder="标题">
+  <textarea id="dContent" placeholder="内容"></textarea>
+  <input id="dUrl" placeholder="图片/视频 URL（可选）">
+  <div class="row">
+    <button id="dSave">保存</button>
+    <button id="dConnect">连线到…</button>
+    <button id="dDelete">删除</button>
+    <button id="dClose">关闭</button>
+  </div>
+</div>
+
+<div id="chat">
+  <div id="chatHead"><span>聊天栏</span><span id="chatToggle">收起</span></div>
+  <div id="chatBody"></div>
+  <form id="chatForm"><input id="chatInput" placeholder="和朋友、agent 说句话…" autocomplete="off"><button>发送</button></form>
+</div>
+
+<div id="createBar">
+  <div class="row">
+    <select id="createType">
+      <option value="auto">自动</option><option value="idea">想法</option><option value="script">剧本</option>
+      <option value="storyboard">分镜</option><option value="prompt">提示词</option><option value="asset">资产</option><option value="note">笔记</option>
+    </select>
+    <input id="createInput" placeholder="说一句想做什么，生成好自动放上画布…" autocomplete="off">
+    <button id="createBtn">生成</button>
+  </div>
+  <div id="createHint">选中一个节点再生成，会自动连线「接着做」。图片/视频由接入的 agent 生成后自动上画布。</div>
+</div>
+
+<div id="join">
+  <div class="card">
+    <h2>回忆节点创作空间</h2>
+    <p>朋友都是记忆上的节点。输入邀请码，一起进来创作。</p>
+    <input id="joinName" placeholder="你的名字">
+    <input id="joinCode" placeholder="邀请码" type="password">
+    <div id="joinErr"></div>
+    <button id="joinBtn">进入空间</button>
+  </div>
+</div>
+
+<script>
+/*__BASE__*/
+const BASE = window.__MEMORY_NODE_BASE__ || '';
+const LABELS = { idea:'想法', script:'剧本', asset:'资产', storyboard:'分镜', prompt:'提示词', video:'视频', image:'图片', note:'笔记' };
+let token = localStorage.getItem('mn_token') || '';
+let myName = localStorage.getItem('mn_name') || '';
+let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [] };
+let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null;
+
+const $ = (id) => document.getElementById(id);
+async function api(path, opts = {}) {
+  const r = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ('请求失败 ' + r.status));
+  return data;
+}
+let toastTimer = null;
+function toast(msg, isErr) {
+  const t = $('toast'); t.textContent = msg; t.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, isErr ? 4200 : 2600);
+}
+const AV_COLORS = ['#ffd479','#8be0c8','#f2a7c3','#9db4ff','#c3f28b','#ffb38b','#d8b4fe','#7dd3fc'];
+function avatarHtml(name, isAgent) {
+  let h = 0; for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const ch = [...String(name).trim()][0] || '?';
+  return `<span class="avatar${isAgent ? ' agent' : ''}" style="background:${AV_COLORS[h % AV_COLORS.length]}" title="${esc(name)}${isAgent ? '（agent）' : ''}">${esc(ch)}</span>`;
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+
+function render() {
+  const onlineAgents = canvas.agents.filter(a => a.online);
+  $('avatars').innerHTML = canvas.online.map(n => avatarHtml(n, false)).join('') + onlineAgents.map(a => avatarHtml(a.name, true)).join('');
+  $('online').textContent = canvas.online.length || onlineAgents.length
+    ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
+    : '暂时只有你';
+  $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
+  const nodesEl = $('nodes');
+  nodesEl.innerHTML = canvas.nodes.map(n => `
+    <div class="node ${n.id === selectedId ? 'selected' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+      <span class="tag">${LABELS[n.type] || n.type}</span>
+      <h3>${esc(n.title)}</h3>
+      ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="">` : ''}
+      ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline></video>` : ''}
+      <p>${esc(n.content)}</p>
+      <div class="by">${esc(n.author)} · v${n.version}</div>
+    </div>`).join('');
+  const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
+  $('edges').innerHTML = canvas.edges.filter(e => byId[e.from] && byId[e.to]).map(e => {
+    const a = byId[e.from], b = byId[e.to];
+    return `<line x1="${a.x + 110}" y1="${a.y + 40}" x2="${b.x + 110}" y2="${b.y + 40}" stroke="#7f8cd6" stroke-width="2" stroke-dasharray="5 4" opacity="0.8"/>
+      ${e.label ? `<text x="${(a.x + b.x) / 2 + 110}" y="${(a.y + b.y) / 2 + 36}" fill="#aab6ff" font-size="12" text-anchor="middle">${esc(e.label)}</text>` : ''}`;
+  }).join('');
+  $('chatBody').innerHTML = canvas.messages.map(m => `<div class="m"><span class="who">${esc(m.author)}</span>${esc(m.text)}</div>`).join('');
+  $('chatBody').scrollTop = $('chatBody').scrollHeight;
+  bindNodes();
+}
+function bindNodes() {
+  document.querySelectorAll('.node').forEach(el => {
+    el.addEventListener('pointerdown', (ev) => {
+      if (ev.target.tagName === 'VIDEO') return;
+      const id = el.dataset.id;
+      if (connectFrom && connectFrom !== id) {
+        api('/api/edges', { method: 'POST', body: JSON.stringify({ from: connectFrom, to: id }) }).catch(e => toast(e.message, true));
+        connectFrom = null; return;
+      }
+      selectedId = id; openDetail(); render();
+      const node = canvas.nodes.find(n => n.id === id);
+      dragging = { id, dx: ev.clientX - pan.x - node.x, dy: ev.clientY - pan.y - node.y, moved: false };
+      ev.stopPropagation();
+    });
+  });
+}
+function openDetail() {
+  const n = canvas.nodes.find(x => x.id === selectedId);
+  if (!n) { $('detail').style.display = 'none'; return; }
+  $('detail').style.display = 'block';
+  $('dTitle').value = n.title; $('dContent').value = n.content; $('dUrl').value = n.url || '';
+}
+document.addEventListener('pointermove', (ev) => {
+  if (dragging) {
+    const node = canvas.nodes.find(n => n.id === dragging.id);
+    if (node) { node.x = ev.clientX - pan.x - dragging.dx; node.y = ev.clientY - pan.y - dragging.dy; dragging.moved = true; render(); }
+  } else if (panning) {
+    pan.x = ev.clientX - panning.dx; pan.y = ev.clientY - panning.dy;
+    $('world').style.transform = `translate(${pan.x}px,${pan.y}px)`;
+  }
+});
+document.addEventListener('pointerup', async () => {
+  if (dragging && dragging.moved) {
+    const node = canvas.nodes.find(n => n.id === dragging.id);
+    if (node) { try { await api('/api/nodes/' + node.id, { method: 'PATCH', body: JSON.stringify({ x: node.x, y: node.y, version: node.version }) }); } catch (e) { /* 冲突时等实时推送刷新 */ } }
+  }
+  dragging = null; panning = null;
+});
+$('canvasWrap').addEventListener('pointerdown', (ev) => {
+  if (ev.target.closest('.node')) return;
+  panning = { dx: ev.clientX - pan.x, dy: ev.clientY - pan.y };
+  selectedId = null; $('detail').style.display = 'none'; render();
+});
+
+$('dClose').onclick = () => { $('detail').style.display = 'none'; };
+$('dSave').onclick = async () => {
+  const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
+  try {
+    await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ title: $('dTitle').value, content: $('dContent').value, url: $('dUrl').value, version: n.version }) });
+  } catch (e) { toast(e.message, true); }
+};
+$('dDelete').onclick = async () => { if (selectedId && confirm('删除这个节点？')) await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; };
+$('dConnect').onclick = () => { connectFrom = selectedId; toast('再点另一个节点完成连线'); };
+$('addNodeBtn').onclick = async () => {
+  const title = prompt('节点标题'); if (!title) return;
+  await api('/api/nodes', { method: 'POST', body: JSON.stringify({ type: 'note', title, content: '', x: 160 - pan.x, y: 140 - pan.y }) });
+};
+$('apiBtn').onclick = () => {
+  const text = `回忆节点创作空间接入说明\n服务器：${BASE || location.origin}\n邀请码：向空间主人索取\nREST：POST /api/agents 登记领令牌；GET /api/canvas 读画布；POST /api/nodes 放节点；POST /api/edges 连线；POST /api/messages 聊天；POST /api/heartbeat 报到\nMCP：HTTP ${BASE || location.origin}/mcp，或本地 node mcp.js（stdio）\n把这段发给你的 agent（WorkBuddy/ChatGPT/Muse/dsh 都行），它会自己接入。`;
+  navigator.clipboard?.writeText(text).then(() => toast('接入说明已复制，发给她和她的 agent 就行')).catch(() => toast(text));
+};
+
+$('exportBtn').onclick = async () => {
+  try {
+    toast('正在导出备份…');
+    const r = await fetch(BASE + '/api/export', { headers: { Authorization: 'Bearer ' + token } });
+    if (!r.ok) throw new Error('导出失败 ' + r.status);
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'memory-node-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click(); URL.revokeObjectURL(a.href);
+    toast('备份已下载，收好它，免费档重启丢数据靠它恢复');
+  } catch (e) { toast(e.message, true); }
+};
+$('importBtn').onclick = () => $('importFile').click();
+$('importFile').onchange = async (ev) => {
+  const file = ev.target.files[0]; ev.target.value = '';
+  if (!file) return;
+  if (!confirm('导入会用备份覆盖当前画布（节点/连线/聊天），确定？')) return;
+  try {
+    toast('正在导入…');
+    const data = JSON.parse(await file.text());
+    const r = await api('/api/import', { method: 'POST', body: JSON.stringify({ mode: 'replace', data }) });
+    toast(`导入成功：${r.totalNodes} 个节点已恢复`);
+  } catch (e) { toast('导入失败：' + e.message, true); }
+};
+$('chatForm').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const text = $('chatInput').value.trim(); if (!text) return;
+  $('chatInput').value = '';
+  try { await api('/api/messages', { method: 'POST', body: JSON.stringify({ text }) }); } catch (e) { toast(e.message, true); }
+};
+let chatOpen = true;
+if (window.innerWidth <= 860) { chatOpen = false; $('chatBody').style.display = 'none'; $('chatForm').style.display = 'none'; $('chatToggle').textContent = '展开'; }
+$('chatHead').onclick = () => { chatOpen = !chatOpen; $('chatBody').style.display = chatOpen ? '' : 'none'; $('chatForm').style.display = chatOpen ? '' : 'none'; $('chatToggle').textContent = chatOpen ? '收起' : '展开'; };
+
+async function doCreate() {
+  const promptText = $('createInput').value.trim(); if (!promptText) return;
+  $('createBtn').disabled = true; $('createBtn').textContent = '生成中…';
+  try {
+    await api('/api/create', { method: 'POST', body: JSON.stringify({ prompt: promptText, type: $('createType').value, parentId: selectedId, x: 200 - pan.x + Math.random() * 120, y: 160 - pan.y + Math.random() * 80 }) });
+    $('createInput').value = ''; toast('生成好了，已经自动放上画布');
+  } catch (e) { toast(e.message, true); }
+  $('createBtn').disabled = false; $('createBtn').textContent = '生成';
+}
+$('createBtn').onclick = doCreate;
+$('createInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doCreate(); });
+
+function connectEvents() {
+  const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token));
+  es.addEventListener('canvas', (ev) => { if (!dragging) { canvas = JSON.parse(ev.data); render(); } });
+  es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; render(); });
+  es.onerror = () => { $('online').textContent = '连接断开，重连中…'; };
+  es.onopen = () => { /* 重连成功后 canvas 事件会刷新 */ };
+}
+async function enter() {
+  $('loading').style.display = 'flex';
+  try {
+    canvas = await api('/api/canvas');
+    $('join').style.display = 'none';
+    render(); connectEvents();
+    toast('进来啦，' + (myName || '朋友'));
+  } finally { $('loading').style.display = 'none'; }
+}
+$('joinBtn').onclick = async () => {
+  $('joinBtn').disabled = true; $('joinBtn').textContent = '进入中…（免费档唤醒可能要等几十秒）';
+  try {
+    const r = await fetch(BASE + '/api/join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: $('joinName').value || '朋友', code: $('joinCode').value }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || '进不去');
+    token = data.token; myName = data.name;
+    localStorage.setItem('mn_token', token); localStorage.setItem('mn_name', myName);
+    await enter();
+  } catch (e) { $('joinErr').textContent = e.message; }
+  $('joinBtn').disabled = false; $('joinBtn').textContent = '进入空间';
+};
+if (token) enter().catch(() => { localStorage.removeItem('mn_token'); token = ''; });
+</script>
+</body>
+</html>

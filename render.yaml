@@ -1,0 +1,19 @@
+# Render Blueprint：免费部署「回忆节点创作空间」
+# 用法：把本仓库推到 GitHub 后，在 Render 控制台 New → Blueprint 选仓库，
+# 或 New → Web Service 选仓库（Render 会自动读本文件）。详见 README「Render 一键部署」。
+services:
+  - type: web
+    name: memory-node-studio
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev || true   # 零依赖，装不装都行；失败不阻塞
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # 邀请码：部署时在 Render 控制台手动填（sync: false 表示不写进仓库）
+      - key: INVITE_CODE
+        sync: false
+      - key: NODE_VERSION
+        value: "20"
+      # PORT 由 Render 平台注入，server.js 读 process.env.PORT，不要在这里写死

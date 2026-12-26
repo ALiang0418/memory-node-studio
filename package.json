@@ -1,0 +1,1 @@
+{"bin":{"memory-node-mcp":"mcp.js"},"description":"回忆节点创作空间：朋友一起制作 AIGC 的实时节点画布，各家 agent 通过 REST / MCP 接入","engines":{"node":">=18"},"license":"MIT","main":"server.js","name":"memory-node-studio","scripts":{"mcp":"node mcp.js","start":"node server.js","test":"node test/selftest.js"},"type":"commonjs","version":"0.1.0"}

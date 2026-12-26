@@ -29,6 +29,7 @@ const TOOLS = [
   { name: 'connect_nodes', description: '把两个节点连线', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' } }, required: ['from', 'to'] } },
   { name: 'send_chat', description: '在左下角聊天栏发言', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
   { name: 'heartbeat', description: 'agent 报到，刷新在线状态', inputSchema: { type: 'object', properties: {} } },
+  { name: 'kick_member', description: '移除成员/agent：作废其全部令牌并断开实时连接（不能移除自己）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
 ];
 
 async function rest(path, opts = {}) {
@@ -55,6 +56,7 @@ async function callTool(name, args = {}) {
     case 'connect_nodes': return rest('/api/edges', { method: 'POST', body: JSON.stringify(args) });
     case 'send_chat': return rest('/api/messages', { method: 'POST', body: JSON.stringify({ text: args.text }) });
     case 'heartbeat': return rest('/api/heartbeat', { method: 'POST', body: '{}' });
+    case 'kick_member': return rest('/api/kick', { method: 'POST', body: JSON.stringify({ name: args.name }) });
     default: throw new Error('未知工具 ' + name);
   }
 }

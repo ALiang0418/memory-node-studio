@@ -96,6 +96,51 @@ async function main() {
     check('审计日志有记录', audit.data.audit.length >= 5 && audit.data.audit.some(a => a.action === 'add_node'));
 
 
+    console.log('[踢人 / 移除成员]');
+    check('页面含在线成员面板与移除按钮', html.includes('presencePanel') && html.includes('移除') && html.includes('你已被移除出空间'));
+    const kickNoAuth = await req('/api/kick', { method: 'POST', body: JSON.stringify({ name: 'WorkBuddy小助手' }) });
+    check('未鉴权踢人被拒 401', kickNoAuth.status === 401);
+    const kickSelf = await req('/api/kick', { method: 'POST', headers: auth, body: JSON.stringify({ name: 'ALiang' }) });
+    check('不能移除自己 400', kickSelf.status === 400);
+    const kickGhost = await req('/api/kick', { method: 'POST', headers: auth, body: JSON.stringify({ name: '不存在的人' }) });
+    check('移除不存在成员 404', kickGhost.status === 404);
+    const kickAgent = await req('/api/kick', { method: 'POST', headers: auth, body: JSON.stringify({ name: 'WorkBuddy小助手' }) });
+    check('移除 agent 作废令牌', kickAgent.status === 200 && kickAgent.data.revokedTokens >= 1, JSON.stringify(kickAgent.data));
+    const agentAfterKick = await req('/api/canvas', { headers: { Authorization: 'Bearer ' + reg.data.token } });
+    check('被移除 agent 令牌失效 401', agentAfterKick.status === 401);
+    const canvasAfterAgentKick = await req('/api/canvas', { headers: auth });
+    check('被移除 agent 显示离线', canvasAfterAgentKick.data.agents.find(a => a.name === 'WorkBuddy小助手').online === false);
+    // 成员在线时被踢：SSE 收到 kicked 并断开，令牌失效，在线列表消失
+    const guest = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: '访客乙', code: CODE }) });
+    const guestAuth = { Authorization: 'Bearer ' + guest.data.token };
+    const kickedSse = await new Promise(async (resolve) => {
+      const ctrl = new AbortController();
+      const r = await fetch(BASE + '/api/events?token=' + guest.data.token, { signal: ctrl.signal });
+      const reader = r.body.getReader();
+      let buf = '';
+      const timer = setTimeout(() => { ctrl.abort(); resolve(buf); }, 5000);
+      (async () => {
+        await sleep(300);
+        const k = await req('/api/kick', { method: 'POST', headers: auth, body: JSON.stringify({ name: '访客乙' }) });
+        check('移除在线成员断开 SSE', k.status === 200 && k.data.disconnected >= 1 && k.data.revokedTokens >= 1, JSON.stringify(k.data));
+        check('踢人后在线列表无访客乙', !k.data.online.includes('访客乙'));
+      })();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += Buffer.from(value).toString();
+          if (buf.includes('event: kicked')) { /* 等服务端关流 */ }
+        }
+      } catch { /* abort */ }
+      clearTimeout(timer); resolve(buf);
+    });
+    check('被踢者 SSE 收到 kicked 事件', kickedSse.includes('event: kicked') && kickedSse.includes('你已被移除出空间'));
+    const guestAfterKick = await req('/api/canvas', { headers: guestAuth });
+    check('被移除成员令牌失效 401', guestAfterKick.status === 401);
+    const auditKick = await req('/api/audit', { headers: auth });
+    check('踢人记审计', auditKick.data.audit.some(a => a.action === 'kick' && a.actor === 'ALiang' && a.detail.includes('访客乙')));
+
     console.log('[数据导出 / 导入]');
     const noAuthExport = await req('/api/export');
     check('未鉴权导出被拒 401', noAuthExport.status === 401);
@@ -118,7 +163,7 @@ async function main() {
     check('MCP initialize 固定协议版本', init.result && init.result.protocolVersion === '2025-06-18');
     const tools = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = tools.result.tools.map(t => t.name);
-    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat'].every(n => names.includes(n)), names.join(','));
+    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member'].every(n => names.includes(n)), names.join(','));
     const openTool = tools.result.tools.find(t => t.name === 'open_canvas');
     check('open_canvas 带 MCP Apps ui 资源', openTool._meta.ui.resourceUri === 'ui://memory-node/canvas');
     const res = await mcp({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://memory-node/canvas' } });

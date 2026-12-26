@@ -78,6 +78,15 @@
   .avatar { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center;
     font-size:12px; font-weight:700; color:#0b1026; border:2px solid #0b1026; }
   .avatar.agent { border-radius:8px; }
+  /* 在线成员面板（移除/踢人） */
+  #presencePanel { position:fixed; left:14px; top:52px; z-index:40; width:280px; max-width:calc(100vw - 28px);
+    background:#121838f5; border:1px solid #4a5ac0; border-radius:16px; padding:12px; display:none; box-shadow:0 12px 40px #000a; }
+  #presencePanel h3 { margin:0 0 8px; font-size:14px; }
+  .memberRow { display:flex; align-items:center; gap:8px; padding:6px 2px; font-size:13px; }
+  .memberRow .who { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .memberRow .kind { color:#7f8cd6; font-size:11px; }
+  .kickBtn { background:#3a1626; border-color:#c04a4a; padding:4px 10px; font-size:12px; }
+  .kickBtn:hover { background:#52203a; }
   /* 空状态引导 */
   #empty { position:fixed; left:50%; top:42%; transform:translate(-50%,-50%); z-index:15; text-align:center;
     color:#aab6ff; pointer-events:none; max-width:min(440px, calc(100vw - 40px)); display:none; }
@@ -103,6 +112,7 @@
 <header>
   <h1>回忆节点创作空间</h1>
   <span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
+  <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
   <span class="sp"></span>
   <button id="addNodeBtn">＋ 放节点</button>
   <button id="exportBtn" title="导出备份（防免费档丢数据）">导出备份</button>
@@ -113,6 +123,7 @@
 
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
   <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或点右上角「＋ 放节点」。朋友和 agent 放的东西会实时出现在这里。</p></div>
+<div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
 <div id="canvasWrap"><div id="world"><svg id="edges"></svg><div id="nodes"></div></div></div>
@@ -171,7 +182,11 @@ const $ = (id) => document.getElementById(id);
 async function api(path, opts = {}) {
   const r = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || ('请求失败 ' + r.status));
+  if (!r.ok) {
+    // 已在空间内却 401：多半被移除/令牌失效，回登录框（forceLogout 定义在下方，运行时已就绪）
+    if (r.status === 401 && token && $('join').style.display === 'none' && typeof forceLogout === 'function') forceLogout('你已被移除出空间，或令牌已失效');
+    throw new Error(data.error || ('请求失败 ' + r.status));
+  }
   return data;
 }
 let toastTimer = null;
@@ -187,8 +202,38 @@ function avatarHtml(name, isAgent) {
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
 
+function renderPresence() {
+  const onlineAgents = canvas.agents.filter(a => a.online);
+  const rows = [
+    ...canvas.online.map(n => ({ name: n, kind: '成员', agent: false })),
+    ...onlineAgents.filter(a => !canvas.online.includes(a.name)).map(a => ({ name: a.name, kind: 'agent' + (a.platform ? ' · ' + a.platform : ''), agent: true })),
+  ];
+  $('memberList').innerHTML = rows.length ? rows.map(m => `
+    <div class="memberRow">${avatarHtml(m.name, m.agent)}
+      <span class="who">${esc(m.name)}${m.name === myName ? '（你）' : ''} <span class="kind">${esc(m.kind)}</span></span>
+      ${m.name === myName ? '' : `<button class="kickBtn" data-kick="${esc(m.name)}">移除</button>`}
+    </div>`).join('') : '<div class="memberRow">暂时只有你</div>';
+  document.querySelectorAll('[data-kick]').forEach(btn => {
+    btn.onclick = async () => {
+      const name = btn.dataset.kick;
+      if (!confirm(`移除「${name}」？对方令牌立即作废、页面回到登录框。`)) return;
+      btn.disabled = true;
+      try {
+        await api('/api/kick', { method: 'POST', body: JSON.stringify({ name }) });
+        toast(`已移除 ${name}`);
+        canvas = await api('/api/canvas'); render();
+      } catch (e) { toast(e.message, true); btn.disabled = false; }
+    };
+  });
+}
+$('presenceBtn').onclick = () => {
+  const p = $('presencePanel');
+  p.style.display = p.style.display === 'block' ? 'none' : 'block';
+  renderPresence();
+};
 function render() {
   const onlineAgents = canvas.agents.filter(a => a.online);
+  renderPresence();
   $('avatars').innerHTML = canvas.online.map(n => avatarHtml(n, false)).join('') + onlineAgents.map(a => avatarHtml(a.name, true)).join('');
   $('online').textContent = canvas.online.length || onlineAgents.length
     ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
@@ -323,11 +368,26 @@ async function doCreate() {
 $('createBtn').onclick = doCreate;
 $('createInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doCreate(); });
 
+let eventSource = null;
+function forceLogout(msg) {
+  if (eventSource) { eventSource.close(); eventSource = null; }
+  token = '';
+  localStorage.removeItem('mn_token');
+  $('presencePanel').style.display = 'none';
+  $('join').style.display = 'flex';
+  $('joinName').value = myName || '';
+  $('joinCode').value = '';
+  $('joinErr').textContent = msg;
+  toast(msg, true);
+}
 function connectEvents() {
+  if (eventSource) eventSource.close();
   const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token));
+  eventSource = es;
   es.addEventListener('canvas', (ev) => { if (!dragging) { canvas = JSON.parse(ev.data); render(); } });
   es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; render(); });
-  es.onerror = () => { $('online').textContent = '连接断开，重连中…'; };
+  es.addEventListener('kicked', () => forceLogout('你已被移除出空间'));
+  es.onerror = () => { if (token) $('online').textContent = '连接断开，重连中…'; };
   es.onopen = () => { /* 重连成功后 canvas 事件会刷新 */ };
 }
 async function enter() {

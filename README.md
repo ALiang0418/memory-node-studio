@@ -60,7 +60,7 @@ INVITE_CODE=改成你们的邀请码 npm start
 
 **HTTP（远程）**：把 MCP 地址指向 `http://<服务器地址>:8787/mcp`，请求头带 `Authorization: Bearer <令牌>` 或 `x-invite-code: <邀请码>`。
 
-工具：`open_canvas`（打开画布，带 MCP Apps `ui://memory-node/canvas` 界面资源）、`register_agent`（登记并领取独立令牌）、`get_canvas`、`add_node`、`create_from_prompt`、`connect_nodes`、`send_chat`、`heartbeat`。
+工具：`open_canvas`（打开画布，带 MCP Apps `ui://memory-node/canvas` 界面资源）、`register_agent`（登记并领取独立令牌）、`get_canvas`、`add_node`、`create_from_prompt`、`connect_nodes`、`send_chat`、`heartbeat`、`kick_member`（移除成员/agent）。
 
 她在 WorkBuddy 里对话生成，成果通过工具自动上画布；说一句「打开画布」，支持 MCP Apps 的宿主会把画布嵌在对话里显示。她只需要把上面这段配置贴进 WorkBuddy 的 MCP 设置一次，之后只管对话。
 
@@ -80,9 +80,11 @@ curl -X POST http://localhost:8787/api/nodes -H 'Authorization: Bearer <令牌>'
 curl -X POST http://localhost:8787/api/edges    -d '{"from":"<节点id>","to":"<节点id>","label":"接着做"}' -H 'Authorization: Bearer <令牌>' -H 'Content-Type: application/json'
 curl -X POST http://localhost:8787/api/messages -d '{"text":"我放上去了"}' -H 'Authorization: Bearer <令牌>' -H 'Content-Type: application/json'
 curl -X POST http://localhost:8787/api/heartbeat -H 'Authorization: Bearer <令牌>'
+# 移除成员/agent：作废其全部令牌、断开实时连接（页面点顶栏「在线成员」→「移除」同效；不能移除自己）
+curl -X POST http://localhost:8787/api/kick -d '{"name":"要移除的名字"}' -H 'Authorization: Bearer <令牌>' -H 'Content-Type: application/json'
 ```
 
-接口一览：`GET /health`、`POST /api/join`（邀请码换短时令牌）、`GET /api/canvas`、`GET /api/events`（SSE 实时推送）、`POST /api/agents`、`POST /api/heartbeat`、`POST /api/nodes`、`PATCH /api/nodes/:id`（可带 `version` 做乐观锁，冲突返回 409）、`DELETE /api/nodes/:id`、`POST /api/create`、`POST /api/edges`、`POST /api/messages`、`GET /api/audit`、`GET /api/export`（导出备份）、`POST /api/import`（导入恢复）、`POST /mcp`。
+接口一览：`GET /health`、`POST /api/join`（邀请码换短时令牌）、`GET /api/canvas`、`GET /api/events`（SSE 实时推送）、`POST /api/agents`、`POST /api/heartbeat`、`POST /api/kick`（移除成员，需鉴权，记审计）、`POST /api/nodes`、`PATCH /api/nodes/:id`（可带 `version` 做乐观锁，冲突返回 409）、`DELETE /api/nodes/:id`、`POST /api/create`、`POST /api/edges`、`POST /api/messages`、`GET /api/audit`、`GET /api/export`（导出备份）、`POST /api/import`（导入恢复）、`POST /mcp`。
 
 ## Render 一键部署（免费，推荐异地朋友用）
 

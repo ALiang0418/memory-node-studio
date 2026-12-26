@@ -78,7 +78,7 @@ function publicCanvas() {
 
 // ---------- 在线状态 + SSE 实时推送 ----------
 const sseClients = new Map(); // res -> {name}
-function presenceList() { return [...sseClients.values()].map(c => c.name); }
+function presenceList() { return [...new Set([...sseClients.values()].map(c => c.name))]; }
 function broadcast(event, data) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of sseClients.keys()) { try { res.write(payload); } catch { /* 已断开 */ } }
@@ -190,6 +190,34 @@ function heartbeat(actor) {
   if (agent) { agent.lastSeen = now(); saveDb(); }
   return { ok: true, online: presenceList(), agents: publicCanvas().agents };
 }
+// 踢人：作废该名字全部令牌（用户+agent），断开其 SSE 并通知页面回登录框。
+// 注意：对方若仍持有邀请码，可重新加入；要彻底拦人请更换邀请码。
+function kickMember(actor, targetName) {
+  const name = String(targetName || '').trim().slice(0, 60);
+  if (!name) throw httpError(400, '缺少要移除的名字');
+  if (name === actor) throw httpError(400, '不能移除自己');
+  const before = db.tokens.length;
+  db.tokens = db.tokens.filter(t => t.name !== name);
+  const revokedTokens = before - db.tokens.length;
+  const agent = db.agents.find(a => a.name === name);
+  if (agent) agent.lastSeen = 0; // agent 立即显示离线，记录保留便于追溯署名
+  let disconnected = 0;
+  for (const [res, client] of [...sseClients.entries()]) {
+    if (client.name !== name) continue;
+    sseClients.delete(res);
+    disconnected++;
+    try {
+      res.write(`event: kicked\ndata: ${JSON.stringify({ name, by: actor, message: '你已被移除出空间' })}\n\n`);
+      res.end();
+    } catch { /* 连接已断开 */ }
+  }
+  if (!revokedTokens && !disconnected && !agent) throw httpError(404, '该成员不存在或已离线');
+  audit(actor, 'kick', `${name}（作废令牌 ${revokedTokens}，断开连接 ${disconnected}）`);
+  saveDb();
+  broadcast('presence', { online: presenceList() });
+  broadcastCanvas();
+  return { ok: true, name, revokedTokens, disconnected, online: presenceList() };
+}
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
 // ---------- MCP 工具定义 ----------
@@ -202,6 +230,7 @@ const MCP_TOOLS = [
   { name: 'connect_nodes', description: '把两个节点连线', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' } }, required: ['from', 'to'] } },
   { name: 'send_chat', description: '在左下角聊天栏发言', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
   { name: 'heartbeat', description: 'agent 报到，刷新在线状态', inputSchema: { type: 'object', properties: {} } },
+  { name: 'kick_member', description: '移除成员/agent：作废其全部令牌并断开实时连接（不能移除自己）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
 ];
 function mcpAppHtml(base) {
   let html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
@@ -240,6 +269,7 @@ async function handleMcp(actor, msg, base) {
         else if (name === 'connect_nodes') result = connectNodes(actor.name, args.from, args.to, args.label);
         else if (name === 'send_chat') result = sendChat(actor.name, args.text);
         else if (name === 'heartbeat') result = heartbeat(actor.name);
+        else if (name === 'kick_member') result = kickMember(actor.name, args.name);
         else return fail(-32602, `未知工具 ${name}`);
         return reply({ content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result });
       }
@@ -371,6 +401,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === 'POST' && url.pathname === '/api/agents') return sendJson(res, 200, registerAgent(body.name, body.platform));
       if (req.method === 'POST' && url.pathname === '/api/heartbeat') return sendJson(res, 200, heartbeat(actor.name));
+      if (req.method === 'POST' && url.pathname === '/api/kick') return sendJson(res, 200, kickMember(actor.name, body.name));
       if (req.method === 'POST' && url.pathname === '/api/nodes') return sendJson(res, 201, addNode(actor.name, body));
       if (req.method === 'POST' && url.pathname === '/api/create') {
         const c = localCreate(body.prompt, body.type);

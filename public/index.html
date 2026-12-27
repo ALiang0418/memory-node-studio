@@ -19,7 +19,7 @@
   header .sp { flex:1; }
   button { background:#2a3570; color:#e8ecff; border:1px solid #4a5ac0; border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
   button:hover { background:#36448c; }
-  #canvasWrap { position:fixed; inset:0; overflow:hidden; cursor:grab; }
+  #canvasWrap { position:fixed; inset:0; overflow:hidden; cursor:grab; touch-action:none; }
   #world { position:absolute; left:0; top:0; width:4000px; height:3000px; transform-origin:0 0; }
   #edges { position:absolute; inset:0; width:4000px; height:3000px; pointer-events:none; }
   #edgeLabels { position:absolute; inset:0; width:4000px; height:3000px; pointer-events:none; z-index:6; }
@@ -131,6 +131,7 @@
   <span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
   <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
   <span class="sp"></span>
+  <button id="fitBtn" title="缩放平移到能看见全部节点">看全图</button>
   <button id="addNodeBtn">＋ 放节点</button>
   <button id="exportBtn" title="导出备份（防免费档丢数据）">导出备份</button>
   <button id="importBtn" title="从备份文件恢复">导入</button>
@@ -262,24 +263,18 @@ $('presenceBtn').onclick = () => {
   p.style.display = p.style.display === 'block' ? 'none' : 'block';
   renderPresence();
 };
-function render() {
-  const onlineAgents = canvas.agents.filter(a => a.online);
-  renderPresence();
-  $('avatars').innerHTML = canvas.online.map(n => avatarHtml(n, false)).join('') + onlineAgents.map(a => avatarHtml(a.name, true)).join('');
-  $('online').textContent = canvas.online.length || onlineAgents.length
-    ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
-    : '暂时只有你';
-  $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
-  const nodesEl = $('nodes');
-  nodesEl.innerHTML = canvas.nodes.map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
-      <span class="tag">${LABELS[n.type] || n.type}</span>
-      <h3>${esc(n.title)}</h3>
-      ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="">` : ''}
-      ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline></video>` : ''}
-      <p>${esc(n.content)}</p>
-      <div class="by">${esc(n.author)} · v${n.version}</div>
-    </div>`).join('');
+
+function sizeWorld() {
+  let mx = 4000, my = 3000;
+  for (const n of canvas.nodes) { mx = Math.max(mx, n.x + 700); my = Math.max(my, n.y + 700); }
+  const w = $('world');
+  if (w.dataset.w != mx || w.dataset.h != my) {
+    w.dataset.w = mx; w.dataset.h = my;
+    w.style.width = mx + 'px'; w.style.height = my + 'px';
+    for (const id of ['edges','edgeLabels']) { const el = $(id); el.style.width = mx + 'px'; el.style.height = my + 'px'; el.setAttribute('viewBox', `0 0 ${mx} ${my}`); }
+  }
+}
+function renderEdges() {
   const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
   const visEdges = canvas.edges.filter(e => byId[e.from] && byId[e.to]);
   $('edges').innerHTML = visEdges.map(e => {
@@ -292,8 +287,52 @@ function render() {
     const w = Math.max(34, String(e.label).length * 14 + 16);
     return `<g><rect x="${mx - w / 2}" y="${my - 11}" width="${w}" height="22" rx="11" fill="#1a2250" stroke="#4a5ac0"/><text x="${mx}" y="${my + 4}" fill="#dfe5ff" font-size="12" text-anchor="middle">${esc(e.label)}</text></g>`;
   }).join('');
-  $('chatBody').innerHTML = canvas.messages.map(m => `<div class="m"><span class="who">${esc(m.author)}</span>${esc(m.text)}</div>`).join('');
-  $('chatBody').scrollTop = $('chatBody').scrollHeight;
+}
+function renderChat() {
+  const body = $('chatBody');
+  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+  body.innerHTML = canvas.messages.map(m => `<div class="m"><span class="who">${esc(m.author)}</span>${esc(m.text)}</div>`).join('');
+  if (atBottom) body.scrollTop = body.scrollHeight;
+}
+function renderPresenceOnly() {
+  const onlineAgents = canvas.agents.filter(a => a.online);
+  renderPresence();
+  $('avatars').innerHTML = canvas.online.map(n => avatarHtml(n, false)).join('') + onlineAgents.map(a => avatarHtml(a.name, true)).join('');
+  $('online').textContent = canvas.online.length || onlineAgents.length
+    ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
+    : '暂时只有你';
+}
+function fitAll() {
+  if (!canvas.nodes.length) { pan = { x: 0, y: 0 }; zoom = 1; applyView(); return; }
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for (const n of canvas.nodes) { minX = Math.min(minX, n.x); minY = Math.min(minY, n.y); maxX = Math.max(maxX, n.x + 300); maxY = Math.max(maxY, n.y + 260); }
+  const vw = innerWidth, vh = innerHeight;
+  zoom = Math.min(1.2, Math.max(0.08, Math.min(vw / (maxX - minX + 80), vh / (maxY - minY + 160))));
+  pan.x = (vw - (maxX - minX) * zoom) / 2 - minX * zoom;
+  pan.y = 60 - minY * zoom;
+  applyView();
+}
+function render() {
+  const onlineAgents = canvas.agents.filter(a => a.online);
+  renderPresence();
+  $('avatars').innerHTML = canvas.online.map(n => avatarHtml(n, false)).join('') + onlineAgents.map(a => avatarHtml(a.name, true)).join('');
+  $('online').textContent = canvas.online.length || onlineAgents.length
+    ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
+    : '暂时只有你';
+  $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
+  sizeWorld();
+  const nodesEl = $('nodes');
+  nodesEl.innerHTML = canvas.nodes.map(n => `
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+      <span class="tag">${LABELS[n.type] || n.type}</span>
+      <h3>${esc(n.title)}</h3>
+      ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
+      ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
+      <p>${esc(n.content)}</p>
+      <div class="by">${esc(n.author)} · v${n.version}</div>
+    </div>`).join('');
+  renderEdges();
+  renderChat();
   bindNodes();
 }
 function openLightbox(id) {
@@ -308,7 +347,7 @@ function openLightbox(id) {
   $('lbPrompt').textContent = [n.content, ...linked.map(p => `【${p.title}】\n${p.content}`)].filter(Boolean).join('\n\n') || '（这个节点还没写生成词）';
   $('lbLeft').innerHTML = n.type === 'video' && n.url
     ? `<video src="${esc(n.url)}" controls autoplay playsinline></video>`
-    : n.url ? `<img src="${esc(n.url)}" alt="">` : '<div style="color:#93a0d8;padding:30px">这个节点没有图片</div>';
+    : n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:30px">这个节点没有图片</div>';
   $('lightbox').classList.add('open');
 }
 function closeLightbox() { $('lightbox').classList.remove('open'); $('lbLeft').innerHTML = ''; }
@@ -318,6 +357,9 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeLig
 function bindNodes() {
   document.querySelectorAll('.node').forEach(el => {
     el.addEventListener('dblclick', (ev) => { ev.stopPropagation(); openLightbox(el.dataset.id); });
+    el.addEventListener('touchend', (ev) => { const now = Date.now();
+      if (now - (el._lastTap || 0) < 350) { ev.preventDefault(); openLightbox(el.dataset.id); }
+      el._lastTap = now; }, { passive: false });
     el.addEventListener('pointerdown', (ev) => {
       if (ev.target.tagName === 'VIDEO') return;
       const id = el.dataset.id;
@@ -341,7 +383,10 @@ function openDetail() {
 document.addEventListener('pointermove', (ev) => {
   if (dragging) {
     const node = canvas.nodes.find(n => n.id === dragging.id);
-    if (node) { node.x = (ev.clientX - pan.x) / zoom - dragging.dx; node.y = (ev.clientY - pan.y) / zoom - dragging.dy; dragging.moved = true; render(); }
+    if (node) { node.x = (ev.clientX - pan.x) / zoom - dragging.dx; node.y = (ev.clientY - pan.y) / zoom - dragging.dy; dragging.moved = true;
+      const el = document.querySelector(`.node[data-id="${node.id}"]`);
+      if (el) { el.style.left = node.x + 'px'; el.style.top = node.y + 'px'; }
+      if (!dragging.raf) dragging.raf = requestAnimationFrame(() => { dragging.raf = null; renderEdges(); }); }
   } else if (panning) {
     pan.x = ev.clientX - panning.dx; pan.y = ev.clientY - panning.dy;
     applyView();
@@ -449,8 +494,10 @@ function connectEvents() {
   if (eventSource) eventSource.close();
   const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token));
   eventSource = es;
-  es.addEventListener('canvas', (ev) => { if (!dragging) { canvas = JSON.parse(ev.data); render(); } });
-  es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; render(); });
+  es.addEventListener('canvas', (ev) => { if (dragging) return; const next = JSON.parse(ev.data);
+    if (JSON.stringify([next.nodes, next.edges, next.messages]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
+    canvas = next; render(); });
+  es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; renderPresenceOnly(); });
   es.addEventListener('kicked', () => forceLogout('你已被移除出空间'));
   es.onerror = () => { if (token) $('online').textContent = '连接断开，重连中…'; };
   es.onopen = () => { /* 重连成功后 canvas 事件会刷新 */ };
@@ -464,6 +511,23 @@ async function enter() {
     toast('进来啦，' + (myName || '朋友'));
   } finally { $('loading').style.display = 'none'; }
 }
+
+$('fitBtn').onclick = fitAll;
+const activePointers = new Map(); let pinchStart = null;
+$('canvasWrap').addEventListener('pointerdown', (ev) => { activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (activePointers.size === 2) { const [a, b] = [...activePointers.values()];
+    pinchStart = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, pan: { ...pan } };
+    panning = null; dragging = null; } });
+$('canvasWrap').addEventListener('pointermove', (ev) => { if (!activePointers.has(ev.pointerId)) return;
+  activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pinchStart && activePointers.size === 2) { const [a, b] = [...activePointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    const nz = Math.min(2.5, Math.max(0.08, pinchStart.zoom * d / pinchStart.d));
+    pan.x = pinchStart.cx - (pinchStart.cx - pinchStart.pan.x) * (nz / pinchStart.zoom);
+    pan.y = pinchStart.cy - (pinchStart.cy - pinchStart.pan.y) * (nz / pinchStart.zoom);
+    zoom = nz; applyView(); } });
+for (const t of ['pointerup','pointercancel']) $('canvasWrap').addEventListener(t, (ev) => {
+  activePointers.delete(ev.pointerId); if (activePointers.size < 2) pinchStart = null; });
 $('joinBtn').onclick = async () => {
   $('joinBtn').disabled = true; $('joinBtn').textContent = '进入中…（免费档唤醒可能要等几十秒）';
   try {

@@ -18,6 +18,15 @@ const crypto = require('crypto');
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
 const INVITE_CODE = process.env.INVITE_CODE || 'memory-node';
+// 动态邀请码：中国时间 YYYYMMDDHHmm，接受当前分钟与上一分钟（防输慢失效）
+// INVITE_CODE 环境变量码保留为管理员后门，仅供 agent API 同步（x-invite-code 头），普通登录只认动态码
+function dynamicCode(offsetMinutes = 0) {
+  const t = new Date(Date.now() + offsetMinutes * 60000);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t);
+  const m = {}; for (const p of parts) m[p.type] = p.value;
+  return `${m.year}${m.month}${m.day}${m.hour}${m.minute}`;
+}
+function isDynamicCode(code) { return !!code && (code === dynamicCode(0) || code === dynamicCode(-1)); }
 const DATA_FILE = path.resolve(process.env.DATA_FILE || path.join(__dirname, 'data', 'db.json'));
 const TOKEN_TTL_MS = Number(process.env.TOKEN_TTL_HOURS || 24) * 3600 * 1000;
 const AGENT_TOKEN_TTL_MS = Number(process.env.AGENT_TOKEN_TTL_DAYS || 7) * 24 * 3600 * 1000;
@@ -107,7 +116,7 @@ function authFrom(req, url) {
     if (rec) return { name: rec.name, kind: rec.kind };
   }
   // agent 也可用邀请码头直接接入（建议改用独立令牌，便于审计与吊销）
-  if (req.headers['x-invite-code'] && req.headers['x-invite-code'] === INVITE_CODE) {
+  if (req.headers['x-invite-code'] && (req.headers['x-invite-code'] === INVITE_CODE || isDynamicCode(req.headers['x-invite-code']))) {
     return { name: req.headers['x-agent-name'] || 'agent', kind: 'invite' };
   }
   return null;
@@ -355,7 +364,7 @@ const server = http.createServer(async (req, res) => {
       const ip = req.socket.remoteAddress || 'unknown';
       if (rateLimited(ip)) return sendJson(res, 429, { error: '尝试太频繁，请一分钟后再试' });
       const body = await readBody(req);
-      if (!body.code || body.code !== INVITE_CODE) {
+      if (!isDynamicCode(body.code)) {
         const arr = joinAttempts.get(ip) || []; arr.push(now()); joinAttempts.set(ip, arr);
         return sendJson(res, 401, { error: '邀请码不对' });
       }

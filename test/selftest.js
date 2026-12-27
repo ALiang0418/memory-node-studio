@@ -7,7 +7,13 @@ const path = require('path');
 
 const PORT = 18787;
 const BASE = `http://127.0.0.1:${PORT}`;
-const CODE = 'test-invite-code';
+const CODE = 'test-invite-code'; // 管理员后门码（仅 x-invite-code 头）
+function dynamicCode(offsetMinutes = 0) {
+  const t = new Date(Date.now() + offsetMinutes * 60000);
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t);
+  const m = {}; for (const p of parts) m[p.type] = p.value;
+  return `${m.year}${m.month}${m.day}${m.hour}${m.minute}`;
+}
 const dataFile = path.join(os.tmpdir(), `memory-node-test-${Date.now()}.json`);
 let passed = 0, failed = 0;
 function check(name, cond, extra = '') {
@@ -44,8 +50,12 @@ async function main() {
     check('无令牌读画布被拒 401', noAuth.status === 401);
     const badJoin = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: '路人', code: 'wrong' }) });
     check('错误邀请码被拒 401', badJoin.status === 401);
-    const join = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: 'ALiang', code: CODE }) });
-    check('邀请码换短时令牌', join.status === 200 && !!join.data.token && join.data.expiresInHours === 24);
+    const join = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: 'ALiang', code: dynamicCode(0) }) });
+    check('动态码（当前分钟）换短时令牌', join.status === 200 && !!join.data.token && join.data.expiresInHours === 24);
+    const prevJoin = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: '上一分钟', code: dynamicCode(-1) }) });
+    check('动态码（上一分钟）可登录', prevJoin.status === 200 && !!prevJoin.data.token);
+    const adminJoin = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: '后门试探', code: CODE }) });
+    check('管理员码不能普通登录', adminJoin.status === 401);
     const auth = { Authorization: 'Bearer ' + join.data.token };
 
     console.log('[节点 / 聊天 / 连线 / 版本号]');
@@ -111,7 +121,7 @@ async function main() {
     const canvasAfterAgentKick = await req('/api/canvas', { headers: auth });
     check('被移除 agent 显示离线', canvasAfterAgentKick.data.agents.find(a => a.name === 'WorkBuddy小助手').online === false);
     // 成员在线时被踢：SSE 收到 kicked 并断开，令牌失效，在线列表消失
-    const guest = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: '访客乙', code: CODE }) });
+    const guest = await req('/api/join', { method: 'POST', body: JSON.stringify({ name: '访客乙', code: dynamicCode(0) }) });
     const guestAuth = { Authorization: 'Bearer ' + guest.data.token };
     const kickedSse = await new Promise(async (resolve) => {
       const ctrl = new AbortController();

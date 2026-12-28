@@ -196,6 +196,7 @@ async function main() {
     check('页面含小地图/复制节点（副本重置草稿）', html.includes('id="minimap"') && html.includes('renderMinimap') && html.includes('duplicateNode') && html.includes("status:'draft'") && html.includes('不能继承已锁'));
     check('页面含双击空白加节点/建下游（草稿起步）', html.includes('id="quickAdd"') && html.includes('quickAddPos') && html.includes('NEXT_TYPE') && html.includes('dDownstream') && html.includes('双击画布空白处'));
     check('页面含空状态/头像/导出按钮', html.includes('画布还是空的') && html.includes('avatars') && html.includes('exportBtn'));
+    check('页面含下游影响提示/标下游待重审（只打标记不改状态）', html.includes('id="dImpact"') && html.includes('id="dMarkStale"') && html.includes('改这里会影响全部下游') && html.includes("meta:{ pin:'red' }") && html.includes('不动已锁/已点头'));
 
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;

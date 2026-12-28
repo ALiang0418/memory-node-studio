@@ -318,6 +318,8 @@
     <button id="dSave">保存</button>
     <button id="dDuplicate" title="复制一份做变体/改稿（Ctrl+D）：保留上游引用，状态重置草稿，须重新点头">复制节点</button>
     <button id="dDownstream" title="在右边建一个下游节点并自动连线，状态草稿">＋建下游</button>
+    <button id="dImpact" title="高亮改这个节点会影响的全部下游（不只直接相连的）">看下游影响</button>
+    <button id="dMarkStale" title="把全部下游打红标记待重审（不改状态、不动已锁/已点头，只提醒别混用旧结果）">标下游待重审</button>
     <button id="dConnect">连线到…</button>
     <button id="dDelete">删除</button>
     <button id="dClose">关闭</button>
@@ -730,7 +732,10 @@ function openDetail() {
   const up = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
   const down = canvas.edges.filter(e => e.from === n.id).map(e => byId[e.to]).filter(Boolean);
   const refList = (list) => list.length ? list.map(x => `<a data-ref="${x.id}">${esc(x.title)}</a>（${LABELS[x.type] || x.type}·${STATUS_LABELS[nodeStatus(x)]}）`).join('、') : '无';
-  $('dRefs').innerHTML = `<b>引用了谁（上游）：</b>${refList(up)}<br><b>被谁引用（下游）：</b>${refList(down)}`;
+  const allDown = [...downstreamIds(n.id)].filter(id => id !== n.id).map(id => byId[id]).filter(Boolean);
+  const risky = allDown.filter(x => ['locked','approved','done'].includes(nodeStatus(x))).length;
+  $('dRefs').innerHTML = `<b>引用了谁（上游）：</b>${refList(up)}<br><b>被谁引用（下游）：</b>${refList(down)}` +
+    `<br><b>改这里会影响全部下游 ${allDown.length} 个</b>${risky ? `（其中 ${risky} 个已锁/已点头/完成，改了要重审，别混用旧结果）` : ''}`;
   $('dRefs').querySelectorAll('[data-ref]').forEach(el => { el.onclick = () => locateNode(el.dataset.ref); });
   $('dDownstream').textContent = '＋建下游（' + LABELS[NEXT_TYPE[n.type] || 'note'] + '）';
 }
@@ -803,13 +808,36 @@ $('dSave').onclick = async () => {
         estCost: $('dEst').value === '' ? null : Number($('dEst').value),
         actualCost: $('dActual').value === '' ? null : Number($('dActual').value),
         pin: $('dPin').value, protect: $('dProtect').checked } }) });
-    toast('已保存');
+    const dn = [...downstreamIds(n.id)].filter(id => id !== n.id).length;
+    toast(dn ? `已保存；下游 ${dn} 个可能受影响，确认要重审就点「标下游待重审」` : '已保存');
   } catch (e) { toast(e.message, true); }
 };
 $('dDelete').onclick = async () => { const n = canvas.nodes.find(x => x.id === selectedId);
   if (n && n.meta && n.meta.protect) { toast('这个节点已锁定防误删，先取消勾选锁定并保存，再删', true); return; }
   if (selectedId && confirm('删除这个节点？')) { try { await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; } catch (e) { toast(e.message, true); } } };
 $('dConnect').onclick = () => { connectFrom = selectedId; toast('再点另一个节点完成连线'); };
+$('dImpact').onclick = () => {
+  const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
+  const ids = [...downstreamIds(n.id)].filter(id => id !== n.id);
+  if (!ids.length) { toast('这个节点没有下游，改它不影响别人'); return; }
+  const already = highlightIds && highlightIds.size === ids.length + 1 && ids.every(id => highlightIds.has(id));
+  highlightIds = already ? null : new Set([n.id, ...ids]); highlightSubject = null;
+  toast(already ? '已取消下游高亮' : `高亮了全部下游 ${ids.length} 个，改上游后逐个核对，别混用旧结果`);
+  render();
+};
+$('dMarkStale').onclick = async () => {
+  const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
+  const ids = [...downstreamIds(n.id)].filter(id => id !== n.id).filter(id => { const x = canvas.nodes.find(y => y.id === id); return x && nodeStatus(x) !== 'failed'; });
+  if (!ids.length) { toast('没有需要标的下游（无下游，或下游都是废片）'); return; }
+  if (!confirm(`把全部下游 ${ids.length} 个打红标记待重审？只打标记，不改状态、不动已锁/已点头。`)) return;
+  let ok = 0;
+  for (const id of ids) {
+    const x = canvas.nodes.find(y => y.id === id); if (!x) continue;
+    try { await api('/api/nodes/' + id, { method:'PATCH', body: JSON.stringify({ meta:{ pin:'red' }, version:x.version }) }); ok++; }
+    catch (e) { toast('「' + x.title + '」' + e.message, true); }
+  }
+  toast(`已标下游待重审 ${ok}/${ids.length} 个（红标记），审完逐个改回或清掉` + (ok < ids.length ? '；没成的多半是版本冲突，刷新后再试' : ''));
+};
 /* 复制节点做变体（学 TapNow/LibTV 节点复制）：保留内容与上游引用，
    状态一律重置草稿、实际花费清零——副本不能继承已锁/已点头绕过付费闸门 */
 async function duplicateNode() {

@@ -73,6 +73,18 @@ async function main() {
     check('正确版本号更新成功 version=2', fresh.status === 200 && fresh.data.version === 2);
     const video = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'video', title: '成片', url: 'https://example.com/a.mp4' }) });
     check('视频节点 URL 嵌入', video.status === 201 && video.data.url.includes('.mp4'));
+    check('新节点默认 status=draft 且 meta 为空', video.data.status === 'draft' && video.data.meta && video.data.meta.model === '' && video.data.meta.estCost === null);
+
+    console.log('[流水线状态 / meta / 预算]');
+    check('页面含流水线条与建流水线按钮', html.includes('id="pipeline"') && html.includes('建流水线') && html.includes('未锁资产') && html.includes('未点头'));
+    const shot = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'storyboard', title: '镜07 分镜卡', status: 'review', meta: { model: 'Seedance Mini', seconds: 5, estCost: 2.5 } }) });
+    check('带 status/meta 建节点', shot.status === 201 && shot.data.status === 'review' && shot.data.meta.model === 'Seedance Mini' && shot.data.meta.seconds === 5 && shot.data.meta.estCost === 2.5 && shot.data.meta.actualCost === null);
+    const approved = await req('/api/nodes/' + shot.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ status: 'approved', meta: { actualCost: 2.48 }, version: shot.data.version }) });
+    check('PATCH 改状态已点头+实际花费（meta 合并保留模型）', approved.status === 200 && approved.data.status === 'approved' && approved.data.meta.actualCost === 2.48 && approved.data.meta.model === 'Seedance Mini' && approved.data.meta.estCost === 2.5);
+    const badStatus = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '非法状态', status: 'hacked', meta: { seconds: -3, estCost: 'abc', model: 'x'.repeat(200) } }) });
+    check('非法 status 清洗为 draft、坏数字清空、模型截断', badStatus.data.status === 'draft' && badStatus.data.meta.seconds === null && badStatus.data.meta.estCost === null && badStatus.data.meta.model.length === 80);
+    const badPatch = await req('/api/nodes/' + badStatus.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ status: 'nope', version: badStatus.data.version }) });
+    check('PATCH 非法 status 清洗为 draft', badPatch.status === 200 && badPatch.data.status === 'draft');
 
     console.log('[SSE 实时推送]');
     const sseText = await new Promise(async (resolve) => {
@@ -164,6 +176,8 @@ async function main() {
     check('导入 merge 不重复加节点', impMerge.status === 200 && impMerge.data.addedNodes === 0);
     const canvasAfter = await req('/api/canvas', { headers: auth });
     check('导入后画布节点齐全', canvasAfter.data.nodes.length === exp.data.nodes.length);
+    const shotAfter = canvasAfter.data.nodes.find(n => n.title === '镜07 分镜卡');
+    check('导出导入保留 status/meta', !!shotAfter && shotAfter.status === 'approved' && shotAfter.meta.model === 'Seedance Mini' && shotAfter.meta.actualCost === 2.48);
     check('render.yaml 存在且含 free/healthCheck', (() => { try { const y = fs.readFileSync(path.join(__dirname, '..', 'render.yaml'), 'utf8'); return y.includes('plan: free') && y.includes('healthCheckPath: /health') && y.includes('sync: false'); } catch { return false; } })());
     check('页面含空状态/头像/导出按钮', html.includes('画布还是空的') && html.includes('avatars') && html.includes('exportBtn'));
 
@@ -180,8 +194,8 @@ async function main() {
     const content = res.result.contents[0];
     check('ui:// 资源 mime 正确', content.mimeType === 'text/html;profile=mcp-app');
     check('ui 资源含画布界面 + CSP', content.text.includes('回忆节点创作空间') && !!content._meta.ui.csp);
-    const call = await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'add_node', arguments: { type: 'prompt', title: 'MCP 放的提示词', content: '…' } } });
-    check('MCP tools/call 加节点', !!call.result && call.result.structuredContent.title === 'MCP 放的提示词');
+    const call = await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'add_node', arguments: { type: 'prompt', title: 'MCP 放的提示词', content: '…', status: 'locked', meta: { model: 'GLM', estCost: 0 } } } });
+    check('MCP tools/call 加节点（带 status/meta）', !!call.result && call.result.structuredContent.title === 'MCP 放的提示词' && call.result.structuredContent.status === 'locked' && call.result.structuredContent.meta.model === 'GLM');
     const unauthCall = await mcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_canvas', arguments: {} } }, {});
     check('MCP 未鉴权调用被拒', !!unauthCall.error);
 

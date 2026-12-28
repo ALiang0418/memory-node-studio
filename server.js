@@ -34,6 +34,24 @@ const MCP_PROTOCOL_VERSION = '2025-06-18'; // 固定版本，升级时在此改�
 const MCP_APPS_SPEC = '2026-01-26'; // io.modelcontextprotocol/ui 规范版本（固定）
 const NODE_TYPES = ['idea', 'script', 'asset', 'storyboard', 'prompt', 'video', 'image', 'note'];
 const NODE_TYPE_LABELS = { idea: '想法', script: '剧本', asset: '资产', storyboard: '分镜', prompt: '提示词', video: '视频', image: '图片', note: '笔记' };
+// 流水线状态：草稿→待审→已锁/已点头→完成，废片单列（防没锁资产就批量、没点头就付费）
+const NODE_STATUSES = ['draft', 'review', 'locked', 'approved', 'done', 'failed'];
+function cleanStatus(v) { return NODE_STATUSES.includes(v) ? v : 'draft'; }
+function cleanNum(v, max) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.min(n, max);
+}
+function cleanMeta(meta) {
+  const m = (meta && typeof meta === 'object' && !Array.isArray(meta)) ? meta : {};
+  return {
+    model: m.model ? String(m.model).slice(0, 80) : '',
+    seconds: cleanNum(m.seconds, 3600),
+    estCost: cleanNum(m.estCost, 100000),
+    actualCost: cleanNum(m.actualCost, 100000),
+  };
+}
 
 // ---------- 数据层：JSON + 写队列 + 原子落盘 + .bak ----------
 let db = { nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {} };
@@ -155,6 +173,7 @@ function addNode(actor, input) {
     url: input.url ? String(input.url).slice(0, 2000) : '',
     x: Number.isFinite(input.x) ? input.x : 120 + (db.nodes.length % 5) * 240,
     y: Number.isFinite(input.y) ? input.y : 120 + Math.floor(db.nodes.length / 5) * 200,
+    status: cleanStatus(input.status), meta: cleanMeta(input.meta),
     author: actor, version: 1, createdAt: now(), updatedAt: now(),
   };
   db.nodes.push(node);
@@ -234,7 +253,7 @@ const MCP_TOOLS = [
   { name: 'open_canvas', description: '打开回忆节点创作空间画布（在支持 MCP Apps 的宿主对话内嵌显示）', inputSchema: { type: 'object', properties: {} }, _meta: { ui: { resourceUri: 'ui://memory-node/canvas' } } },
   { name: 'register_agent', description: '登记 agent 并领取独立令牌', inputSchema: { type: 'object', properties: { name: { type: 'string' }, platform: { type: 'string', description: '如 WorkBuddy / ChatGPT / Muse / dsh' } }, required: ['name'] } },
   { name: 'get_canvas', description: '读取画布全部节点、连线、聊天与在线状态', inputSchema: { type: 'object', properties: {} } },
-  { name: 'add_node', description: '往画布放一个节点并署名。type: idea/script/asset/storyboard/prompt/video/image/note；图片视频节点填 url 即可在画布播放', inputSchema: { type: 'object', properties: { type: { type: 'string' }, title: { type: 'string' }, content: { type: 'string' }, url: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['title'] } },
+  { name: 'add_node', description: '往画布放一个节点并署名。type: idea/script/asset/storyboard/prompt/video/image/note；status: draft/review/locked/approved/done/failed（默认 draft）；meta 可带 model/seconds/estCost/actualCost 记模型与花费；图片视频节点填 url 即可在画布播放', inputSchema: { type: 'object', properties: { type: { type: 'string' }, title: { type: 'string' }, content: { type: 'string' }, url: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, status: { type: 'string', enum: NODE_STATUSES }, meta: { type: 'object', properties: { model: { type: 'string' }, seconds: { type: 'number' }, estCost: { type: 'number', description: '预估花费（元）' }, actualCost: { type: 'number', description: '实际花费（元）' } } } }, required: ['title'] } },
   { name: 'create_from_prompt', description: '用一句话创作并自动放上画布（文字/想法/剧本/分镜/提示词）', inputSchema: { type: 'object', properties: { prompt: { type: 'string' }, type: { type: 'string' } }, required: ['prompt'] } },
   { name: 'connect_nodes', description: '把两个节点连线', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' } }, required: ['from', 'to'] } },
   { name: 'send_chat', description: '在左下角聊天栏发言', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
@@ -307,6 +326,7 @@ function importData(actor, payload, mode) {
     title: String(n.title || '未命名节点').slice(0, 120), content: String(n.content || '').slice(0, 20000),
     url: n.url ? String(n.url).slice(0, 2000) : '',
     x: Number.isFinite(n.x) ? n.x : 120, y: Number.isFinite(n.y) ? n.y : 120,
+    status: cleanStatus(n.status), meta: cleanMeta(n.meta),
     author: String(n.author || actor).slice(0, 60), version: Number.isFinite(n.version) ? n.version : 1,
     createdAt: Number.isFinite(n.createdAt) ? n.createdAt : now(), updatedAt: now(),
   });
@@ -442,6 +462,11 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 409, { error: '节点已被别人改过，请刷新后再改', node });
         }
         for (const k of ['title', 'content', 'url', 'x', 'y']) if (body[k] !== undefined) node[k] = body[k];
+        if (body.title !== undefined) node.title = String(node.title).slice(0, 120);
+        if (body.content !== undefined) node.content = String(node.content).slice(0, 20000);
+        if (body.url !== undefined) node.url = node.url ? String(node.url).slice(0, 2000) : '';
+        if (body.status !== undefined) node.status = cleanStatus(body.status);
+        if (body.meta !== undefined) node.meta = cleanMeta({ ...(node.meta || {}), ...(body.meta && typeof body.meta === 'object' ? body.meta : {}) });
         node.version += 1; node.updatedAt = now();
         audit(actor.name, 'update_node', node.title); saveDb(); broadcastCanvas();
         return sendJson(res, 200, node);
@@ -470,4 +495,4 @@ if (require.main === module) {
     console.log(`MCP HTTP：http://localhost:${PORT}/mcp ｜ MCP stdio：node mcp.js`);
   });
 }
-module.exports = { server, handleMcp, NODE_TYPES, NODE_TYPE_LABELS };
+module.exports = { server, handleMcp, NODE_TYPES, NODE_TYPE_LABELS, NODE_STATUSES };

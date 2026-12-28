@@ -122,6 +122,34 @@
     border:1px solid #4a5ac0; border-radius:999px; width:40px; height:40px; font-size:18px; cursor:pointer; }
   @media (max-width:720px) { #lbCard { flex-direction:column; height:92vh; } #lbRight { max-width:none; } }
 
+
+  /* 流水线阶段条 + 预算汇总 */
+  #pipeline { position:fixed; top:52px; left:50%; transform:translateX(-50%); z-index:25;
+    display:flex; align-items:center; gap:4px; max-width:calc(100vw - 24px); overflow-x:auto; scrollbar-width:none;
+    background:#121838e8; border:1px solid #36448c; border-radius:99px; padding:5px 10px; white-space:nowrap; }
+  #pipeline::-webkit-scrollbar { display:none; }
+  .stage { background:transparent; border:1px solid transparent; border-radius:99px; padding:4px 10px; font-size:12px; color:#cdd6ff; }
+  .stage:hover { background:#1a2250; }
+  .stage.on { background:#2a3570; border-color:#ffd479; color:#ffd479; }
+  .stage .cnt { color:#7f8cd6; font-size:11px; margin-left:3px; }
+  .stage .arrow { color:#4a5ac0; margin-left:6px; }
+  #budget { font-size:12px; color:#ffd479; padding:0 4px 0 8px; border-left:1px solid #36448c; margin-left:4px; }
+  .node.dim { opacity:.22; }
+  .badge { display:inline-block; font-size:11px; padding:1px 8px; border-radius:99px; margin-left:6px; vertical-align:1px; }
+  .badge-draft { background:#2a2f4a; color:#9aa6d8; }
+  .badge-review { background:#4a3a10; color:#ffd479; }
+  .badge-locked, .badge-approved, .badge-done { background:#123d2a; color:#7be0a8; }
+  .badge-failed { background:#4a1620; color:#ff9d9d; }
+  .node .metaLine { margin-top:6px; font-size:11px; color:#ffd479; }
+  .node .gate { margin-top:6px; font-size:11px; font-weight:700; color:#ffb38b; background:#3a2410; border:1px solid #c07830; border-radius:8px; padding:4px 8px; }
+  #detail label { display:block; font-size:11px; color:#7f8cd6; margin:8px 0 3px; }
+  #detail select { width:100%; }
+  #detail .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #detail .grid2 input { margin-bottom:0; }
+  @media (max-width: 860px) {
+    #pipeline { top:auto; bottom:calc(292px + env(safe-area-inset-bottom)); left:10px; right:10px; transform:none; }
+    #detail { bottom:calc(340px + env(safe-area-inset-bottom)); }
+  }
 </style>
 </head>
 <body>
@@ -131,6 +159,7 @@
   <span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
   <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
   <span class="sp"></span>
+  <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋ 建流水线</button>
   <button id="fitBtn" title="缩放平移到能看见全部节点">看全图</button>
   <button id="addNodeBtn">＋ 放节点</button>
   <button id="exportBtn" title="导出备份（防免费档丢数据）">导出备份</button>
@@ -139,6 +168,7 @@
   <button id="apiBtn">API 接入</button>
 </header>
 
+<div id="pipeline" title="点阶段高亮该类节点，再点取消"></div>
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
   <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或点右上角「＋ 放节点」。朋友和 agent 放的东西会实时出现在这里。</p></div>
 <div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
@@ -163,6 +193,18 @@
   <input id="dTitle" placeholder="标题">
   <textarea id="dContent" placeholder="内容"></textarea>
   <input id="dUrl" placeholder="图片/视频 URL（可选）">
+  <label>状态（草稿→待审→已锁/已点头→完成）</label>
+  <select id="dStatus">
+    <option value="draft">草稿</option><option value="review">待审</option><option value="locked">已锁</option>
+    <option value="approved">已点头</option><option value="done">完成</option><option value="failed">废片</option>
+  </select>
+  <label>模型</label>
+  <input id="dModel" placeholder="如 Seedance 2.0 / CogView-4">
+  <div class="grid2">
+    <div><label>秒数</label><input id="dSeconds" type="number" min="0" step="0.5" placeholder="秒"></div>
+    <div><label>预估（元）</label><input id="dEst" type="number" min="0" step="0.01" placeholder="元"></div>
+    <div><label>实际（元）</label><input id="dActual" type="number" min="0" step="0.01" placeholder="元"></div>
+  </div>
   <div class="row">
     <button id="dSave">保存</button>
     <button id="dConnect">连线到…</button>
@@ -207,6 +249,9 @@ const LABELS = { idea:'想法', script:'剧本', asset:'资产', storyboard:'分
 let token = localStorage.getItem('mn_token') || '';
 let myName = localStorage.getItem('mn_name') || '';
 let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [] };
+const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
+const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video'], label:'图片/视频' } ];
+let stageFilter = null;
 let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null, zoom = 1;
 function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; }
 
@@ -277,9 +322,12 @@ function sizeWorld() {
 function renderEdges() {
   const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
   const visEdges = canvas.edges.filter(e => byId[e.from] && byId[e.to]);
-  $('edges').innerHTML = visEdges.map(e => {
+  $('edges').innerHTML = '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7f8cd6"/></marker></defs>' + visEdges.map(e => {
     const a = byId[e.from], b = byId[e.to];
-    return `<line x1="${a.x + 110}" y1="${a.y + 40}" x2="${b.x + 110}" y2="${b.y + 40}" stroke="#7f8cd6" stroke-width="2" stroke-dasharray="5 4" opacity="0.8"/>`;
+    const x1 = a.x + 110, y1 = a.y + 40, x2 = b.x + 110, y2 = b.y + 40;
+    const d = Math.hypot(x2 - x1, y2 - y1) || 1, pull = Math.min(90, d * 0.35);
+    const ex = x2 - (x2 - x1) / d * pull, ey = y2 - (y2 - y1) / d * pull;
+    return `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="#7f8cd6" stroke-width="2" stroke-dasharray="5 4" opacity="0.8" marker-end="url(#arrow)"/>`;
   }).join('');
   $('edgeLabels').innerHTML = visEdges.filter(e => e.label).map(e => {
     const a = byId[e.from], b = byId[e.to];
@@ -312,6 +360,42 @@ function fitAll() {
   pan.y = 60 - minY * zoom;
   applyView();
 }
+
+function nodeStatus(n) { return STATUS_LABELS[n.status] ? n.status : 'draft'; }
+function stageTypes(st) { return st.types || [st.type]; }
+function renderPipeline() {
+  const el = $('pipeline');
+  let est = 0, act = 0;
+  for (const n of canvas.nodes) { const m = n.meta || {}; if (Number.isFinite(m.estCost)) est += m.estCost; if (Number.isFinite(m.actualCost)) act += m.actualCost; }
+  el.innerHTML = STAGES.map((st, i) => {
+    const list = canvas.nodes.filter(n => stageTypes(st).includes(n.type));
+    const locked = list.filter(n => ['locked','approved','done'].includes(nodeStatus(n))).length;
+    return `<button class="stage ${stageFilter === i ? 'on' : ''}" data-stage="${i}">${st.label}<span class="cnt">${list.length} · 锁${locked}</span>${i < STAGES.length - 1 ? '<span class="arrow">→</span>' : ''}</button>`;
+  }).join('') + `<span id="budget">预估 ¥${est.toFixed(2)} · 实际 ¥${act.toFixed(2)}</span>`;
+  el.querySelectorAll('[data-stage]').forEach(btn => {
+    btn.onclick = () => { const i = Number(btn.dataset.stage); stageFilter = stageFilter === i ? null : i; render(); };
+  });
+}
+function gateWarning(n) {
+  if (n.type === 'video' && nodeStatus(n) !== 'done' && nodeStatus(n) !== 'failed') {
+    const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
+    const ok = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from])
+      .some(x => x && (x.type === 'asset' || x.type === 'storyboard') && ['locked','approved','done'].includes(nodeStatus(x)));
+    if (!ok) return '⚠ 未锁资产/分镜，勿批量生成';
+  }
+  if ((n.type === 'storyboard' || n.type === 'prompt') && !['approved','locked','done'].includes(nodeStatus(n))) {
+    return '⚠ 未点头，勿付费生成';
+  }
+  return '';
+}
+function metaLine(n) {
+  const m = n.meta || {}; const parts = [];
+  if (m.model) parts.push(m.model);
+  if (Number.isFinite(m.seconds)) parts.push(m.seconds + '秒');
+  if (Number.isFinite(m.actualCost)) parts.push('实际 ¥' + m.actualCost);
+  else if (Number.isFinite(m.estCost)) parts.push('预估 ¥' + m.estCost);
+  return parts.join(' · ');
+}
 function render() {
   const onlineAgents = canvas.agents.filter(a => a.online);
   renderPresence();
@@ -320,15 +404,18 @@ function render() {
     ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
     : '暂时只有你';
   $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
+  renderPipeline();
   sizeWorld();
   const nodesEl = $('nodes');
   nodesEl.innerHTML = canvas.nodes.map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
-      <span class="tag">${LABELS[n.type] || n.type}</span>
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''} ${stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
       ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
       <p>${esc(n.content)}</p>
+      ${metaLine(n) ? `<div class="metaLine">${esc(metaLine(n))}</div>` : ''}
+      ${gateWarning(n) ? `<div class="gate">${esc(gateWarning(n))}</div>` : ''}
       <div class="by">${esc(n.author)} · v${n.version}</div>
     </div>`).join('');
   renderEdges();
@@ -379,6 +466,12 @@ function openDetail() {
   if (!n) { $('detail').style.display = 'none'; return; }
   $('detail').style.display = 'block';
   $('dTitle').value = n.title; $('dContent').value = n.content; $('dUrl').value = n.url || '';
+  $('dStatus').value = nodeStatus(n);
+  const m = n.meta || {};
+  $('dModel').value = m.model || '';
+  $('dSeconds').value = Number.isFinite(m.seconds) ? m.seconds : '';
+  $('dEst').value = Number.isFinite(m.estCost) ? m.estCost : '';
+  $('dActual').value = Number.isFinite(m.actualCost) ? m.actualCost : '';
 }
 document.addEventListener('pointermove', (ev) => {
   if (dragging) {
@@ -417,11 +510,38 @@ $('dClose').onclick = () => { $('detail').style.display = 'none'; };
 $('dSave').onclick = async () => {
   const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
   try {
-    await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ title: $('dTitle').value, content: $('dContent').value, url: $('dUrl').value, version: n.version }) });
+    await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ title: $('dTitle').value, content: $('dContent').value, url: $('dUrl').value, version: n.version,
+      status: $('dStatus').value,
+      meta: { model: $('dModel').value.trim(), seconds: $('dSeconds').value === '' ? null : Number($('dSeconds').value),
+        estCost: $('dEst').value === '' ? null : Number($('dEst').value),
+        actualCost: $('dActual').value === '' ? null : Number($('dActual').value) } }) });
+    toast('已保存');
   } catch (e) { toast(e.message, true); }
 };
 $('dDelete').onclick = async () => { if (selectedId && confirm('删除这个节点？')) await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; };
 $('dConnect').onclick = () => { connectFrom = selectedId; toast('再点另一个节点完成连线'); };
+
+$('pipelineBtn').onclick = async () => {
+  if (!confirm('在画布空处建一条 剧本→资产→分镜→提示词→视频 流水线模板？')) return;
+  const bx = (120 - pan.x) / zoom, by = (180 - pan.y) / zoom;
+  const steps = [
+    { type:'script', title:'① 剧本（先审节奏钩子）', content:'要填：核心一句话 / 前3秒钩子 / 每幕结尾的刺 / 结尾落点\n先审查再生成：节奏、时长、钩子不过关不往下走。\n状态改「已点头」才进下一步。' },
+    { type:'asset', title:'② 资产（锁死再生成）', content:'要填：人物定妆正/侧/背、场景空镜、道具图\n锁脸要点：身份块逐镜重复、服装材质、发型、鞋；场景写死房间地图与不变清单。\n自己先审网格挑毛病，审过改状态「已锁」。' },
+    { type:'storyboard', title:'③ 分镜卡（点头才付费）', content:'每镜一张卡，要填：单一动作 / 机位景别焦段 / 连续性锁（入场=上一镜出场）/ 参考图 / 负面清单 / 预估费用 / 最后一帧\n先探针一镜过关再批量；没点头勿付费生成。' },
+    { type:'prompt', title:'④ 提示词（密度写足）', content:'要填：本镜技巧选择 / 光源点名 / 身体微动作 / 声音锚点 / 一镜一主运镜及理由 / 约束与负面\n参考图 > 提示词 > 模型；可读文字不进生成图，后期叠字。' },
+    { type:'video', title:'⑤ 视频（探针先行）', content:'先花小钱试最难一镜，逐秒挑毛病再报喜；探针不过关停，不批量。\n详情里填模型/秒数/预估，生成后填实际花费，废片标「废片」。' },
+  ];
+  const labels = ['锁资产', '拆分镜', '写提示词', '生成'];
+  try {
+    let prev = null;
+    for (let i = 0; i < steps.length; i++) {
+      const node = await api('/api/nodes', { method: 'POST', body: JSON.stringify({ ...steps[i], x: bx + i * 300, y: by }) });
+      if (prev) await api('/api/edges', { method: 'POST', body: JSON.stringify({ from: prev, to: node.id, label: labels[i - 1] }) });
+      prev = node.id;
+    }
+    toast('流水线建好了，从①剧本开始填');
+  } catch (e) { toast(e.message, true); }
+};
 $('addNodeBtn').onclick = async () => {
   const title = prompt('节点标题'); if (!title) return;
   await api('/api/nodes', { method: 'POST', body: JSON.stringify({ type: 'note', title, content: '', x: (160 - pan.x) / zoom, y: (140 - pan.y) / zoom }) });

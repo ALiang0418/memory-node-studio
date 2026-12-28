@@ -184,6 +184,10 @@
   #dRefs b { color:#ffd479; }
   #dRefs a { color:#9db4ff; cursor:pointer; text-decoration:underline; }
   header select { padding:5px 8px; font-size:12px; }
+  #searchBox { display:flex; gap:6px; align-items:center; }
+  #searchInput { width:150px; padding:5px 9px; font-size:12px; }
+  #searchCount { font-size:11px; color:#ffd479; min-width:34px; }
+  @media (max-width:860px){ #searchInput{ width:110px; } }
   @media (max-width: 860px) {
     #timeline { display:none; left:10px; right:10px; width:auto; transform:none; bottom:calc(340px + env(safe-area-inset-bottom)); }
     #timeline.open { display:block; }
@@ -208,6 +212,10 @@
   </select>
   <button id="styleBtn" title="生成一张风格卡节点，连到分镜当约束">＋ 风格卡</button>
   <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋ 建流水线</button>
+  <span id="searchBox"><input id="searchInput" placeholder="搜节点 Ctrl+K" title="搜标题/内容/作者，回车定位第一个，Esc 清除">
+  <select id="statusFilter" title="按状态筛选"><option value="">全部状态</option><option value="draft">草稿</option><option value="review">待审</option><option value="locked">已锁</option><option value="approved">已点头</option><option value="done">完成</option><option value="failed">废片</option></select>
+  <span id="searchCount"></span></span>
+  <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
   <button id="fitBtn" title="缩放平移到能看见全部节点">看全图</button>
   <button id="addNodeBtn">＋ 放节点</button>
   <button id="exportBtn" title="导出备份（防免费档丢数据）">导出备份</button>
@@ -313,6 +321,7 @@ let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [] };
 const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
 const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video'], label:'图片/视频' } ];
 let stageFilter = null;
+let searchQuery = '', statusFilter = '';
 let highlightIds = null, highlightSubject = null;
 let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null, zoom = 1;
 function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; }
@@ -550,6 +559,12 @@ function metaLine(n) {
   else if (Number.isFinite(m.estCost)) parts.push('预估 ¥' + m.estCost);
   return parts.join(' · ');
 }
+function nodeMatches(n) {
+  if (statusFilter && nodeStatus(n) !== statusFilter) return false;
+  if (!searchQuery) return true;
+  const q = searchQuery.toLowerCase();
+  return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || ''].join(' ').toLowerCase().includes(q);
+}
 function render() {
   const onlineAgents = canvas.agents.filter(a => a.online);
   renderPresence();
@@ -559,10 +574,11 @@ function render() {
     : '暂时只有你';
   $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
   renderPipeline(); renderTimeline(); $('rerunBtn').textContent = '待重跑 ' + canvas.nodes.filter(n => nodeStatus(n) === 'failed').length;
+  $('searchCount').textContent = (searchQuery || statusFilter) ? canvas.nodes.filter(nodeMatches).length + '/' + canvas.nodes.length : '';
   sizeWorld();
   const nodesEl = $('nodes');
   nodesEl.innerHTML = canvas.nodes.map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
       <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
@@ -724,6 +740,59 @@ $('pipelineBtn').onclick = async () => {
     }
     toast('流水线建好了，从①剧本开始填');
   } catch (e) { toast(e.message, true); }
+};
+$('searchInput').addEventListener('input', (e) => { searchQuery = e.target.value.trim(); render(); });
+$('searchInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { const first = canvas.nodes.filter(nodeMatches).sort(byShot)[0];
+    if (first) locateNode(first.id); else toast('没搜到匹配节点', true); }
+  if (e.key === 'Escape') { e.target.value = ''; searchQuery = ''; render(); e.target.blur(); }
+});
+$('statusFilter').onchange = (e) => { statusFilter = e.target.value; render(); };
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('searchInput').focus(); $('searchInput').select(); }
+});
+function mdCell(v) { return String(v ?? '').replace(/\|/g, '｜').replace(/\s*\n\s*/g, ' '); }
+function buildShotTable() {
+  const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
+  const rows = canvas.nodes.filter(n => ['storyboard','prompt','image','video'].includes(n.type)).sort(byShot);
+  let est = 0, act = 0, secs = 0;
+  for (const n of canvas.nodes) { const m = n.meta || {}; if (Number.isFinite(m.estCost)) est += m.estCost; if (Number.isFinite(m.actualCost)) act += m.actualCost; }
+  const lines = ['# 分镜 / 预算表', '', `导出时间：${new Date().toLocaleString('zh-CN')} · 节点 ${canvas.nodes.length} · 连线 ${canvas.edges.length}`,
+    `预算：预估 ¥${est.toFixed(2)} · 实际 ¥${act.toFixed(2)}`, '',
+    '| 镜号 | 标题 | 类型 | 状态 | 模型 | 秒 | 预估¥ | 实际¥ | 上游引用 | 闸门警告 |',
+    '|---|---|---|---|---|---:|---:|---:|---|---|'];
+  for (const n of rows) {
+    const m = n.meta || {}; if (Number.isFinite(m.seconds)) secs += m.seconds;
+    const up = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean).map(x => x.title).join('、');
+    lines.push(`| ${shotNo(n) ?? ''} | ${mdCell(n.title)} | ${LABELS[n.type] || n.type} | ${STATUS_LABELS[nodeStatus(n)]} | ${mdCell(m.model || '')} | ${Number.isFinite(m.seconds) ? m.seconds : ''} | ${Number.isFinite(m.estCost) ? m.estCost : ''} | ${Number.isFinite(m.actualCost) ? m.actualCost : ''} | ${mdCell(up)} | ${mdCell(gateWarning(n))} |`);
+  }
+  lines.push('', `合计秒数（已填）：${secs} 秒`, '', '## 一致性检查（改一格只重跑下游，先查这里）');
+  const issues = [];
+  for (const n of rows) {
+    const upNodes = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
+    if (['storyboard','video'].includes(n.type) && !upNodes.some(x => x.type === 'asset' && ['locked','approved','done'].includes(nodeStatus(x))))
+      issues.push(`- 「${n.title}」没连已锁资产：角色/场景一致性没锚点，生成前先连主体库资产并锁住`);
+    if (n.type === 'video' && !upNodes.some(x => x.type === 'storyboard'))
+      issues.push(`- 「${n.title}」没连分镜卡：付费前确认卡缺失，先补分镜卡再点头`);
+  }
+  lines.push(...(issues.length ? issues : ['- 无：分镜/视频都连了已锁资产（仍需逐镜人工审）']));
+  const rerun = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
+  lines.push('', '## 待重跑清单（只标记，不自动生成）', ...(rerun.length ? rerun.map(n => `- ${n.title}（${LABELS[n.type] || n.type}）`) : ['- 无']));
+  lines.push('', '## 提示词四段式自查（学自 TapTV 公开作品结构，自有表述）',
+    '- 主体+动作：谁在动、怎样动，先写清；参考图锁脸，不靠纯文字描述长相',
+    '- 环境+光线：光源点名+时段，唯一主光写清',
+    '- 运镜+节奏：一镜一主运镜，速度词写慢/轻，最后一帧写死',
+    '- 风格+氛围：风格卡约束复述，禁忌与负面清单齐全',
+    '- 筛选三查：首尾帧人物是否一致、手部有无畸形、运镜是否平滑；样片先行，确认卡核对输入与参数再付费正式生成');
+  return lines.join('\n');
+}
+$('shotTableBtn').onclick = () => {
+  const blob = new Blob([buildShotTable()], { type: 'text/markdown;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '分镜预算表-' + new Date().toISOString().slice(0, 10) + '.md';
+  a.click(); URL.revokeObjectURL(a.href);
+  toast('分镜/预算表已导出，含一致性检查与待重跑清单');
 };
 $('addNodeBtn').onclick = async () => {
   const title = prompt('节点标题'); if (!title) return;

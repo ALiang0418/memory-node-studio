@@ -182,6 +182,7 @@ async function main() {
     check('导出导入保留 status/meta', !!shotAfter && shotAfter.status === 'approved' && shotAfter.meta.model === 'Seedance Mini' && shotAfter.meta.actualCost === 2.48);
     check('render.yaml 存在且含 free/healthCheck', (() => { try { const y = fs.readFileSync(path.join(__dirname, '..', 'render.yaml'), 'utf8'); return y.includes('plan: free') && y.includes('healthCheckPath: /health') && y.includes('sync: false'); } catch { return false; } })());
     check('页面含小地图/复制节点（副本重置草稿）', html.includes('id="minimap"') && html.includes('renderMinimap') && html.includes('duplicateNode') && html.includes("status:'draft'") && html.includes('不能继承已锁'));
+    check('页面含双击空白加节点/建下游（草稿起步）', html.includes('id="quickAdd"') && html.includes('quickAddPos') && html.includes('NEXT_TYPE') && html.includes('dDownstream') && html.includes('双击画布空白处'));
     check('页面含空状态/头像/导出按钮', html.includes('画布还是空的') && html.includes('avatars') && html.includes('exportBtn'));
 
     console.log('[MCP HTTP + MCP Apps]');

@@ -197,6 +197,11 @@
   #minimap .mmDot.failed { background:#ff9d9d; }
   #minimap .mmView { position:absolute; border:1.5px solid #ffd479; border-radius:3px; pointer-events:none; }
   @media (max-width:860px){ #minimap{ display:none; } }
+  /* 双击空白快速加节点菜单（学 TapNow/LibTV 双击建节点，自有实现） */
+  #quickAdd { position:fixed; z-index:40; display:none; background:#121838f2; border:1px solid #ffd47988;
+    border-radius:12px; padding:8px; box-shadow:0 12px 36px #000a; }
+  #quickAdd .qaTitle { font-size:11px; color:#ffd479; padding:2px 6px 6px; }
+  #quickAdd button { display:block; width:100%; text-align:left; margin:2px 0; }
   @media (max-width: 860px) {
     #timeline { display:none; left:10px; right:10px; width:auto; transform:none; bottom:calc(340px + env(safe-area-inset-bottom)); }
     #timeline.open { display:block; }
@@ -235,8 +240,9 @@
 
 <div id="pipeline" title="点阶段高亮该类节点，再点取消"></div>
 <div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
+<div id="quickAdd"><div class="qaTitle">在这里放一个节点（Esc 取消）</div></div>
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
-  <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或点右上角「＋ 放节点」。朋友和 agent 放的东西会实时出现在这里。</p></div>
+  <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或双击画布空白处选类型放节点。朋友和 agent 放的东西会实时出现在这里。</p></div>
 <div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
@@ -287,6 +293,7 @@
   <div class="row">
     <button id="dSave">保存</button>
     <button id="dDuplicate" title="复制一份做变体/改稿（Ctrl+D）：保留上游引用，状态重置草稿，须重新点头">复制节点</button>
+    <button id="dDownstream" title="在右边建一个下游节点并自动连线，状态草稿">＋建下游</button>
     <button id="dConnect">连线到…</button>
     <button id="dDelete">删除</button>
     <button id="dClose">关闭</button>
@@ -675,6 +682,7 @@ function openDetail() {
   const refList = (list) => list.length ? list.map(x => `<a data-ref="${x.id}">${esc(x.title)}</a>（${LABELS[x.type] || x.type}·${STATUS_LABELS[nodeStatus(x)]}）`).join('、') : '无';
   $('dRefs').innerHTML = `<b>引用了谁（上游）：</b>${refList(up)}<br><b>被谁引用（下游）：</b>${refList(down)}`;
   $('dRefs').querySelectorAll('[data-ref]').forEach(el => { el.onclick = () => locateNode(el.dataset.ref); });
+  $('dDownstream').textContent = '＋建下游（' + LABELS[NEXT_TYPE[n.type] || 'note'] + '）';
 }
 document.addEventListener('pointermove', (ev) => {
   if (dragging) {
@@ -741,6 +749,43 @@ async function duplicateNode() {
   } catch (e) { toast(e.message, true); }
 }
 $('dDuplicate').onclick = duplicateNode;
+/* 建下游（学 TapNow 选中节点右侧 + 建下游、LibTV 从节点拉出下一节点）：
+   按流水线顺序推下一类型，新节点草稿起步、自动连线，不继承已锁/已点头 */
+const NEXT_TYPE = { idea:'script', script:'asset', asset:'storyboard', storyboard:'prompt', prompt:'video', image:'video', video:'note', note:'idea' };
+$('dDownstream').onclick = async () => {
+  const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
+  const type = NEXT_TYPE[n.type] || 'note';
+  try {
+    const node = await api('/api/nodes', { method:'POST', body: JSON.stringify({
+      type, title:'新' + LABELS[type] + '（接「' + n.title + '」）', content:'', status:'draft',
+      x:n.x + 320, y:n.y }) });
+    await api('/api/edges', { method:'POST', body: JSON.stringify({ from:n.id, to:node.id, label:'接着做' }) });
+    selectedId = node.id; toast('下游' + LABELS[type] + '节点建好了，草稿状态，填完再审再点头');
+  } catch (e) { toast(e.message, true); }
+};
+/* 双击空白快速加节点（学 TapNow/LibTV 双击画布建节点）：菜单选类型，节点落在双击处 */
+let quickAddPos = null;
+function hideQuickAdd() { $('quickAdd').style.display = 'none'; quickAddPos = null; }
+$('canvasWrap').addEventListener('dblclick', (ev) => {
+  if (ev.target.closest('.node')) return;
+  quickAddPos = { x:(ev.clientX - pan.x) / zoom, y:(ev.clientY - pan.y) / zoom };
+  const qa = $('quickAdd');
+  qa.innerHTML = '<div class="qaTitle">在这里放一个节点（Esc 取消）</div>' +
+    Object.keys(LABELS).map(t => `<button data-qa="${t}">＋ ${LABELS[t]}</button>`).join('');
+  qa.style.display = 'block';
+  qa.style.left = Math.min(ev.clientX, innerWidth - 170) + 'px';
+  qa.style.top = Math.min(ev.clientY, innerHeight - 320) + 'px';
+  qa.querySelectorAll('[data-qa]').forEach(b => { b.onclick = async () => {
+    const type = b.dataset.qa, pos = quickAddPos; hideQuickAdd();
+    try {
+      const node = await api('/api/nodes', { method:'POST', body: JSON.stringify({
+        type, title:'新' + LABELS[type], content:'', status:'draft', x:pos.x, y:pos.y }) });
+      selectedId = node.id; toast(LABELS[type] + '节点放好了，在右边详情里填内容');
+    } catch (e) { toast(e.message, true); }
+  }; });
+});
+document.addEventListener('pointerdown', (ev) => { if (!$('quickAdd').contains(ev.target)) hideQuickAdd(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hideQuickAdd(); });
 $('minimap').addEventListener('pointerdown', (ev) => {
   if (!mmBounds) return;
   const r = $('minimap').getBoundingClientRect();

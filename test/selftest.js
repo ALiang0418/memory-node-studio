@@ -98,6 +98,7 @@ async function main() {
     check('取消锁定后可删、pin 在 PATCH 合并保留', unprotect.data.meta.pin === 'red' && delAfter.status === 200);
     check('首页含 Pin/锁定防误删文案', html.includes('颜色标记 Pin') && html.includes('锁定防误删'));
     check('首页含 Shift 多选批量标记/Pin筛选/F看全图', html.includes('batchBar') && html.includes('批量打标记') && html.includes('已锁/已点头不批量') && html.includes('id="pinFilter"') && html.includes('看全图 F'));
+    check('首页含 Shift 框选与整组拖动', html.includes('id="boxSel"') && html.includes('finishBoxSelect') && html.includes('整组一起挪') && html.includes('dragging.group'));
 
     console.log('[SSE 实时推送]');
     const sseText = await new Promise(async (resolve) => {

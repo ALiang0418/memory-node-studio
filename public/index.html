@@ -208,6 +208,7 @@
     gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px);
     background:#121838f2; border:1px solid #6ab8ff88; border-radius:12px; padding:8px 10px; font-size:12px; }
   #batchBar b { color:#6ab8ff; }
+  #boxSel { position:fixed; z-index:34; display:none; border:2px dashed #6ab8ff; background:#6ab8ff22; pointer-events:none; }
   /* 双击空白快速加节点菜单（学 TapNow/LibTV 双击建节点，自有实现） */
   #quickAdd { position:fixed; z-index:40; display:none; background:#121838f2; border:1px solid #ffd47988;
     border-radius:12px; padding:8px; box-shadow:0 12px 36px #000a; }
@@ -257,7 +258,8 @@
   <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
   <button id="batchClear">取消多选</button>
-  <span style="color:#93a0d8">Shift+点节点多选；已锁/已点头不批量，逐个点头</span></div>
+  <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；已锁/已点头不批量，逐个点头</span></div>
+<div id="boxSel"></div>
 <div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
 <div id="quickAdd"><div class="qaTitle">在这里放一个节点（Esc 取消）</div></div>
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
@@ -703,7 +705,10 @@ function bindNodes() {
         selectedId = id; render(); ev.stopPropagation(); return; }
       selectedId = id; openDetail(); render();
       const node = canvas.nodes.find(n => n.id === id);
-      dragging = { id, dx: (ev.clientX - pan.x) / zoom - node.x, dy: (ev.clientY - pan.y) / zoom - node.y, moved: false };
+      const group = (multiIds.has(id) && multiIds.size > 1)
+        ? [...multiIds].map(gid => canvas.nodes.find(n => n.id === gid)).filter(Boolean).map(n => ({ id: n.id, ox: n.x - node.x, oy: n.y - node.y }))
+        : [{ id, ox: 0, oy: 0 }];
+      dragging = { id, dx: (ev.clientX - pan.x) / zoom - node.x, dy: (ev.clientY - pan.y) / zoom - node.y, moved: false, group };
       ev.stopPropagation();
     });
   });
@@ -730,11 +735,21 @@ function openDetail() {
   $('dDownstream').textContent = '＋建下游（' + LABELS[NEXT_TYPE[n.type] || 'note'] + '）';
 }
 document.addEventListener('pointermove', (ev) => {
-  if (dragging) {
+  if (boxSelecting) {
+    boxSelecting.cx = ev.clientX; boxSelecting.cy = ev.clientY;
+    const r = $('boxSel');
+    r.style.display = 'block';
+    r.style.left = Math.min(boxSelecting.sx, ev.clientX) + 'px'; r.style.top = Math.min(boxSelecting.sy, ev.clientY) + 'px';
+    r.style.width = Math.abs(ev.clientX - boxSelecting.sx) + 'px'; r.style.height = Math.abs(ev.clientY - boxSelecting.sy) + 'px';
+  } else if (dragging) {
     const node = canvas.nodes.find(n => n.id === dragging.id);
     if (node) { node.x = (ev.clientX - pan.x) / zoom - dragging.dx; node.y = (ev.clientY - pan.y) / zoom - dragging.dy; dragging.moved = true;
-      const el = document.querySelector(`.node[data-id="${node.id}"]`);
-      if (el) { el.style.left = node.x + 'px'; el.style.top = node.y + 'px'; }
+      for (const g of (dragging.group || [{ id: node.id, ox: 0, oy: 0 }])) {
+        const gn = canvas.nodes.find(n => n.id === g.id); if (!gn) continue;
+        gn.x = node.x + g.ox; gn.y = node.y + g.oy;
+        const el = document.querySelector(`.node[data-id="${gn.id}"]`);
+        if (el) { el.style.left = gn.x + 'px'; el.style.top = gn.y + 'px'; }
+      }
       if (!dragging.raf) dragging.raf = requestAnimationFrame(() => { dragging.raf = null; renderEdges(); }); }
   } else if (panning) {
     pan.x = ev.clientX - panning.dx; pan.y = ev.clientY - panning.dy;
@@ -743,13 +758,28 @@ document.addEventListener('pointermove', (ev) => {
 });
 document.addEventListener('pointerup', async () => {
   if (dragging && dragging.moved) {
-    const node = canvas.nodes.find(n => n.id === dragging.id);
-    if (node) { try { await api('/api/nodes/' + node.id, { method: 'PATCH', body: JSON.stringify({ x: node.x, y: node.y, version: node.version }) }); } catch (e) { /* 冲突时等实时推送刷新 */ } }
+    for (const g of (dragging.group || [{ id: dragging.id }])) {
+      const node = canvas.nodes.find(n => n.id === g.id); if (!node) continue;
+      try { await api('/api/nodes/' + node.id, { method: 'PATCH', body: JSON.stringify({ x: node.x, y: node.y, version: node.version }) }); } catch (e) { /* 冲突时等实时推送刷新 */ }
+    }
   }
+  if (boxSelecting) finishBoxSelect();
   dragging = null; panning = null;
 });
+let boxSelecting = null;
+function finishBoxSelect() {
+  const b = boxSelecting; boxSelecting = null; $('boxSel').style.display = 'none';
+  if (!b) return;
+  const x1 = Math.min(b.sx, b.cx), x2 = Math.max(b.sx, b.cx), y1 = Math.min(b.sy, b.cy), y2 = Math.max(b.sy, b.cy);
+  if (x2 - x1 < 6 && y2 - y1 < 6) return; // 只是点了一下，不清掉已有选择
+  const wx1 = (x1 - pan.x) / zoom, wx2 = (x2 - pan.x) / zoom, wy1 = (y1 - pan.y) / zoom, wy2 = (y2 - pan.y) / zoom;
+  multiIds = new Set(canvas.nodes.filter(n => n.x + 110 >= wx1 && n.x + 110 <= wx2 && n.y + 40 >= wy1 && n.y + 40 <= wy2).map(n => n.id));
+  toast(multiIds.size ? '框选了 ' + multiIds.size + ' 个，拖其中任意一个整组一起挪' : '框里没有节点');
+  render();
+}
 $('canvasWrap').addEventListener('pointerdown', (ev) => {
   if (ev.target.closest('.node')) return;
+  if (ev.shiftKey && ev.pointerType !== 'touch') { boxSelecting = { sx: ev.clientX, sy: ev.clientY, cx: ev.clientX, cy: ev.clientY }; return; }
   panning = { dx: ev.clientX - pan.x, dy: ev.clientY - pan.y };
   multiIds.clear();
   selectedId = null; $('detail').style.display = 'none'; render();

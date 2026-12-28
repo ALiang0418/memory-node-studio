@@ -150,6 +150,45 @@
     #pipeline { top:auto; bottom:calc(292px + env(safe-area-inset-bottom)); left:10px; right:10px; transform:none; }
     #detail { bottom:calc(340px + env(safe-area-inset-bottom)); }
   }
+
+  /* 主体库 / 分镜宫格 / 时间线 / 风格模板 */
+  .panel { position:fixed; z-index:35; background:#121838f5; border:1px solid #4a5ac0; border-radius:16px;
+    padding:14px; box-shadow:0 12px 40px #000a; display:none; }
+  .panel.open { display:block; }
+  .panel h3 { margin:0 0 4px; font-size:15px; }
+  .panel .sub { font-size:12px; color:#7f8cd6; margin-bottom:10px; line-height:1.5; }
+  #subjectPanel { right:14px; top:104px; width:320px; max-width:calc(100vw - 28px); max-height:70vh; overflow-y:auto; }
+  .subjectCard { display:flex; gap:10px; align-items:center; padding:8px; border:1px solid #2a3570; border-radius:12px; margin-bottom:8px; cursor:pointer; }
+  .subjectCard:hover, .subjectCard.on { border-color:#ffd479; }
+  .subjectCard img { width:52px; height:52px; object-fit:cover; border-radius:8px; background:#0d1330; }
+  .subjectCard .t { font-size:13px; font-weight:700; }
+  .subjectCard .d { font-size:11px; color:#93a0d8; margin-top:3px; line-height:1.5; }
+  #gridPanel { left:50%; top:104px; transform:translateX(-50%); width:min(920px, calc(100vw - 28px)); max-height:calc(100vh - 220px); overflow-y:auto; }
+  #shotGrid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  @media (max-width:720px){ #shotGrid { grid-template-columns:repeat(2, 1fr); } }
+  .shotCell { border:1px solid #2a3570; border-radius:12px; padding:8px; background:#0d1330; }
+  .shotCell img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; display:block; margin-bottom:6px; }
+  .shotCell .t { font-size:12px; font-weight:700; line-height:1.4; word-break:break-all; }
+  .shotCell .row { display:flex; gap:6px; margin-top:8px; }
+  .shotCell button { padding:4px 9px; font-size:12px; }
+  #timeline { position:fixed; left:50%; transform:translateX(-50%); bottom:104px; z-index:24;
+    width:min(920px, calc(100vw - 380px)); background:#121838e8; border:1px solid #36448c; border-radius:14px; padding:8px 12px; }
+  #timeline .head { display:flex; gap:10px; align-items:center; font-size:12px; color:#cdd6ff; margin-bottom:6px; }
+  #timeline .head b { color:#ffd479; }
+  #timelineTrack { display:flex; gap:8px; overflow-x:auto; scrollbar-width:thin; padding-bottom:2px; }
+  .tlClip { flex:0 0 auto; width:118px; border:1px solid #2a3570; border-radius:10px; padding:6px; cursor:pointer; background:#0d1330; }
+  .tlClip:hover { border-color:#ffd479; }
+  .tlClip .t { font-size:11px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tlClip .d { font-size:11px; color:#93a0d8; margin-top:3px; }
+  #dRefs { font-size:12px; line-height:1.7; color:#b9c2f2; margin-top:10px; }
+  #dRefs b { color:#ffd479; }
+  #dRefs a { color:#9db4ff; cursor:pointer; text-decoration:underline; }
+  header select { padding:5px 8px; font-size:12px; }
+  @media (max-width: 860px) {
+    #timeline { display:none; left:10px; right:10px; width:auto; transform:none; bottom:calc(340px + env(safe-area-inset-bottom)); }
+    #timeline.open { display:block; }
+    #subjectPanel, #gridPanel { top:120px; }
+  }
 </style>
 </head>
 <body>
@@ -159,6 +198,15 @@
   <span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
   <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
   <span class="sp"></span>
+  <button id="subjectBtn" title="只看资产角色卡，点资产看它被哪些镜头引用">主体库</button>
+  <button id="gridBtn" title="分镜/图片按镜号排宫格，单格标废重跑">分镜宫格</button>
+  <button id="rerunBtn" title="标了废片待重跑的节点">待重跑 0</button>
+  <button id="timelineBtn" title="显示/收起底部时间线">时间线</button>
+  <select id="styleSelect" title="风格卡模板">
+    <option value="real">写实克制</option><option value="absurd">荒诞转场</option>
+    <option value="campus">校园青春</option><option value="night">夜景冷灰</option>
+  </select>
+  <button id="styleBtn" title="生成一张风格卡节点，连到分镜当约束">＋ 风格卡</button>
   <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋ 建流水线</button>
   <button id="fitBtn" title="缩放平移到能看见全部节点">看全图</button>
   <button id="addNodeBtn">＋ 放节点</button>
@@ -189,6 +237,18 @@
   </div>
 </div>
 
+
+<div id="subjectPanel" class="panel"><h3>主体库 · 资产角色卡</h3>
+  <div class="sub">点一张卡，高亮它连到的所有下游镜头；再点取消。没被引用的镜头数也标出来了。</div>
+  <div id="subjectList"></div></div>
+<div id="gridPanel" class="panel"><h3>分镜宫格</h3>
+  <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
+  <div id="shotGrid"></div></div>
+<div id="rerunPanel" class="panel" style="right:14px;top:104px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
+  <h3>待重跑清单</h3><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
+  <div id="rerunList"></div></div>
+<div id="timeline"><div class="head"><span>时间线</span><b id="tlTotal"></b><span style="color:#7f8cd6">按镜号/创建时间排，暂不支持拖拽排序</span></div>
+  <div id="timelineTrack"></div></div>
 <div id="detail">
   <input id="dTitle" placeholder="标题">
   <textarea id="dContent" placeholder="内容"></textarea>
@@ -205,6 +265,7 @@
     <div><label>预估（元）</label><input id="dEst" type="number" min="0" step="0.01" placeholder="元"></div>
     <div><label>实际（元）</label><input id="dActual" type="number" min="0" step="0.01" placeholder="元"></div>
   </div>
+  <div id="dRefs"></div>
   <div class="row">
     <button id="dSave">保存</button>
     <button id="dConnect">连线到…</button>
@@ -252,6 +313,7 @@ let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [] };
 const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
 const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video'], label:'图片/视频' } ];
 let stageFilter = null;
+let highlightIds = null, highlightSubject = null;
 let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null, zoom = 1;
 function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; }
 
@@ -363,6 +425,98 @@ function fitAll() {
 
 function nodeStatus(n) { return STATUS_LABELS[n.status] ? n.status : 'draft'; }
 function stageTypes(st) { return st.types || [st.type]; }
+
+function shotNo(n) {
+  const m = String(n.title).match(/(?:镜|幕|act|shot)\s*0*(\d+)/i) || String(n.title).match(/第\s*(\d+)\s*[镜幕]/);
+  return m ? Number(m[1]) : null;
+}
+function byShot(a, b) {
+  const sa = shotNo(a), sb = shotNo(b);
+  if (sa !== null && sb !== null && sa !== sb) return sa - sb;
+  if (sa !== null && sb === null) return -1;
+  if (sa === null && sb !== null) return 1;
+  return (a.createdAt || 0) - (b.createdAt || 0);
+}
+function downstreamIds(id) {
+  const out = new Set(); const queue = [id];
+  while (queue.length) { const cur = queue.shift();
+    for (const e of canvas.edges) if (e.from === cur && !out.has(e.to)) { out.add(e.to); queue.push(e.to); } }
+  return out;
+}
+function locateNode(id) {
+  const n = canvas.nodes.find(x => x.id === id); if (!n) return;
+  selectedId = id; highlightIds = null; highlightSubject = null;
+  zoom = Math.max(zoom, 0.8);
+  pan.x = innerWidth / 2 - (n.x + 110) * zoom;
+  pan.y = innerHeight / 2 - (n.y + 80) * zoom;
+  applyView(); render(); openDetail();
+}
+function renderTimeline() {
+  const vids = canvas.nodes.filter(n => n.type === 'video').sort(byShot);
+  let total = 0, unknown = 0;
+  for (const n of vids) { const sec = n.meta && n.meta.seconds; if (Number.isFinite(sec)) total += sec; else unknown++; }
+  $('tlTotal').textContent = vids.length ? `${vids.length} 条 · 合计 ${total} 秒${unknown ? `（${unknown} 条没填秒数）` : ''}` : '还没有视频节点';
+  $('timelineTrack').innerHTML = vids.map(n => `
+    <div class="tlClip" data-locate="${n.id}"><div class="t">${esc(n.title)}</div>
+    <div class="d">${Number.isFinite(n.meta && n.meta.seconds) ? n.meta.seconds + '秒 · ' : ''}${STATUS_LABELS[nodeStatus(n)]}</div></div>`).join('')
+    || '<span style="font-size:12px;color:#7f8cd6">生成视频节点后会出现在这里</span>';
+  $('timelineTrack').querySelectorAll('[data-locate]').forEach(el => { el.onclick = () => locateNode(el.dataset.locate); });
+}
+function renderSubjects() {
+  const assets = canvas.nodes.filter(n => n.type === 'asset' || (n.type === 'image' && /资产|定妆|三视图|角色|场景|道具/.test(n.title)));
+  const shots = canvas.nodes.filter(n => ['storyboard','video'].includes(n.type));
+  $('subjectList').innerHTML = assets.length ? assets.map(n => {
+    const down = downstreamIds(n.id);
+    const used = shots.filter(x => down.has(x.id)).length;
+    return `<div class="subjectCard ${highlightSubject === n.id ? 'on' : ''}" data-subject="${n.id}">
+      ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<img alt="">'}
+      <div><div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span></div>
+      <div class="d">被 ${used} 个分镜/视频引用 · 未引用镜头 ${shots.length - used} 个</div></div></div>`;
+  }).join('') : '<div class="sub">还没有资产节点，先建流水线或放资产图。</div>';
+  $('subjectList').querySelectorAll('[data-subject]').forEach(el => {
+    el.onclick = () => {
+      const id = el.dataset.subject;
+      if (highlightSubject === id) { highlightSubject = null; highlightIds = null; }
+      else { highlightSubject = id; highlightIds = new Set([id, ...downstreamIds(id)]); }
+      render(); renderSubjects();
+    };
+  });
+}
+function renderGrid() {
+  const cells = canvas.nodes.filter(n => ['storyboard','image'].includes(n.type)).sort(byShot);
+  $('shotGrid').innerHTML = cells.length ? cells.map(n => `
+    <div class="shotCell">
+      ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
+      <div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span></div>
+      <div class="row"><button data-locate="${n.id}">定位</button>
+      ${nodeStatus(n) === 'failed' ? `<button data-unfail="${n.id}">取消重跑</button>` : `<button data-fail="${n.id}">标废重跑</button>`}</div>
+    </div>`).join('') : '<div class="sub">还没有分镜/图片节点。</div>';
+  bindCellButtons($('shotGrid'));
+}
+function renderRerun() {
+  const list = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
+  $('rerunList').innerHTML = list.length ? list.map(n => `
+    <div class="subjectCard"><div><div class="t">${esc(n.title)}<span class="badge badge-failed">废片</span></div>
+    <div class="d">${LABELS[n.type] || n.type}${metaLine(n) ? ' · ' + esc(metaLine(n)) : ''}</div>
+    <div class="row" style="display:flex;gap:6px;margin-top:6px"><button data-locate="${n.id}">定位</button><button data-unfail="${n.id}">取消重跑</button></div></div></div>`).join('')
+    : '<div class="sub">清单是空的，没有废片，好事。</div>';
+  bindCellButtons($('rerunList'));
+}
+async function setNodeStatus(id, status) {
+  const n = canvas.nodes.find(x => x.id === id); if (!n) return;
+  try { await api('/api/nodes/' + id, { method: 'PATCH', body: JSON.stringify({ status, version: n.version }) }); }
+  catch (e) { toast(e.message, true); }
+}
+function bindCellButtons(root) {
+  root.querySelectorAll('[data-locate]').forEach(el => { el.onclick = () => { $('gridPanel').classList.remove('open'); $('rerunPanel').classList.remove('open'); locateNode(el.dataset.locate); }; });
+  root.querySelectorAll('[data-fail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.fail, 'failed'); toast('已标废，进待重跑清单（没花钱）'); }; });
+  root.querySelectorAll('[data-unfail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.unfail, 'draft'); }; });
+}
+function togglePanel(id, renderFn) {
+  for (const pid of ['subjectPanel','gridPanel','rerunPanel']) if (pid !== id) $(pid).classList.remove('open');
+  const el = $(id); el.classList.toggle('open');
+  if (el.classList.contains('open') && renderFn) renderFn();
+}
 function renderPipeline() {
   const el = $('pipeline');
   let est = 0, act = 0;
@@ -404,11 +558,11 @@ function render() {
     ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
     : '暂时只有你';
   $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
-  renderPipeline();
+  renderPipeline(); renderTimeline(); $('rerunBtn').textContent = '待重跑 ' + canvas.nodes.filter(n => nodeStatus(n) === 'failed').length;
   sizeWorld();
   const nodesEl = $('nodes');
   nodesEl.innerHTML = canvas.nodes.map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''} ${stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
       <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
@@ -472,6 +626,12 @@ function openDetail() {
   $('dSeconds').value = Number.isFinite(m.seconds) ? m.seconds : '';
   $('dEst').value = Number.isFinite(m.estCost) ? m.estCost : '';
   $('dActual').value = Number.isFinite(m.actualCost) ? m.actualCost : '';
+  const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
+  const up = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
+  const down = canvas.edges.filter(e => e.from === n.id).map(e => byId[e.to]).filter(Boolean);
+  const refList = (list) => list.length ? list.map(x => `<a data-ref="${x.id}">${esc(x.title)}</a>（${LABELS[x.type] || x.type}·${STATUS_LABELS[nodeStatus(x)]}）`).join('、') : '无';
+  $('dRefs').innerHTML = `<b>引用了谁（上游）：</b>${refList(up)}<br><b>被谁引用（下游）：</b>${refList(down)}`;
+  $('dRefs').querySelectorAll('[data-ref]').forEach(el => { el.onclick = () => locateNode(el.dataset.ref); });
 }
 document.addEventListener('pointermove', (ev) => {
   if (dragging) {
@@ -521,13 +681,36 @@ $('dSave').onclick = async () => {
 $('dDelete').onclick = async () => { if (selectedId && confirm('删除这个节点？')) await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; };
 $('dConnect').onclick = () => { connectFrom = selectedId; toast('再点另一个节点完成连线'); };
 
+
+$('subjectBtn').onclick = () => togglePanel('subjectPanel', renderSubjects);
+$('gridBtn').onclick = () => togglePanel('gridPanel', renderGrid);
+$('rerunBtn').onclick = () => togglePanel('rerunPanel', renderRerun);
+$('timelineBtn').onclick = () => {
+  const t = $('timeline');
+  if (innerWidth <= 860) t.classList.toggle('open');
+  else t.style.display = t.style.display === 'none' ? '' : 'none';
+};
+const STYLE_CARDS = {
+  real: { title:'风格卡 · 写实克制', content:'光源：只用场景里真有的光（窗光/台灯/顶灯），点名写清，不加电影补光。\n色调：低饱和，保留皮肤瑕疵和旧物磨损，杜绝美化滤镜。\n运镜：固定机位为主，动只动一次，理由写进分镜卡。\n表演：情绪落到身体微动作，不喊口号、不哭天喊地。\n禁忌：空词（震撼/治愈/氛围感）、可读文字进生成图、人物换脸换装。' },
+  absurd: { title:'风格卡 · 荒诞转场', content:'光源：日常光打底，荒诞瞬间只变一处（颜色/大小/重力），其余照常。\n色调：前半写实，荒诞点饱和度跳一档，落回现实立刻收。\n运镜：匹配剪辑/声音桥转场，不让模型硬生成飞纸穿墙。\n原则：画面夸张，情绪真实；每幕最后落回一个真实的刺。\n禁忌：荒诞没落点、转场生硬、道具物理不成立。' },
+  campus: { title:'风格卡 · 校园青春', content:'光源：教室窗边自然光+走廊顶灯，午后偏暖、早读偏冷，写清时段。\n色调：清透但不磨皮，校服旧褶皱和桌面刻字保留。\n运镜：中景跟拍+课桌前景遮挡，黑板文字后期叠。\n表演：走神、转笔、偷瞄这类小动作，不演偶像剧。\n禁忌：外国面孔、教室枫叶进室内、招牌乱字、人物克隆脸。' },
+  night: { title:'风格卡 · 夜景冷灰', content:'光源：屏幕冷光/路灯钠光/台灯暖点，三选一当主光，点名色温。\n色调：冷灰蓝打底，只留一处暖色当情绪锚点。\n运镜：慢推或固定长镜，留呼吸感，最后一帧写死。\n声音：键盘/雨声/远处车流当锚点，音乐后期单独做。\n禁忌：白天突然变晚上、房间布局漂移、床位乱跳。' },
+};
+$('styleBtn').onclick = async () => {
+  const card = STYLE_CARDS[$('styleSelect').value]; if (!card) return;
+  try {
+    const node = await api('/api/nodes', { method: 'POST', body: JSON.stringify({ type:'note', title:card.title, content:card.content + '\n\n用法：把这张卡连线到分镜节点当约束，每镜提示词开头复述本卡要点。', status:'locked', x:(260 - pan.x) / zoom, y:(220 - pan.y) / zoom }) });
+    if (selectedId && selectedId !== node.id) await api('/api/edges', { method: 'POST', body: JSON.stringify({ from: node.id, to: selectedId, label: '风格约束' }) });
+    toast('风格卡已放上画布' + (selectedId ? '，并连到选中节点' : '，选中分镜再点可自动连线'));
+  } catch (e) { toast(e.message, true); }
+};
 $('pipelineBtn').onclick = async () => {
   if (!confirm('在画布空处建一条 剧本→资产→分镜→提示词→视频 流水线模板？')) return;
   const bx = (120 - pan.x) / zoom, by = (180 - pan.y) / zoom;
   const steps = [
     { type:'script', title:'① 剧本（先审节奏钩子）', content:'要填：核心一句话 / 前3秒钩子 / 每幕结尾的刺 / 结尾落点\n先审查再生成：节奏、时长、钩子不过关不往下走。\n状态改「已点头」才进下一步。' },
     { type:'asset', title:'② 资产（锁死再生成）', content:'要填：人物定妆正/侧/背、场景空镜、道具图\n锁脸要点：身份块逐镜重复、服装材质、发型、鞋；场景写死房间地图与不变清单。\n自己先审网格挑毛病，审过改状态「已锁」。' },
-    { type:'storyboard', title:'③ 分镜卡（点头才付费）', content:'每镜一张卡，要填：单一动作 / 机位景别焦段 / 连续性锁（入场=上一镜出场）/ 参考图 / 负面清单 / 预估费用 / 最后一帧\n先探针一镜过关再批量；没点头勿付费生成。' },
+    { type:'storyboard', title:'③ 分镜卡（点头才付费）', content:'每镜一张卡，字段写全：\n镜号： / 时长：秒 / 景别焦段： / 机位运镜（一镜一主运镜+理由）：\n光源（点名+色温）： / 单一动作： / 声音锚点： / 最后一帧：\n连续性锁（入场状态=上一镜出场，不变清单逐字复用）：\n参考图（资产节点连进来）： / 负面清单： / 预估费用：元\n先探针一镜过关再批量；没点头勿付费生成。' },
     { type:'prompt', title:'④ 提示词（密度写足）', content:'要填：本镜技巧选择 / 光源点名 / 身体微动作 / 声音锚点 / 一镜一主运镜及理由 / 约束与负面\n参考图 > 提示词 > 模型；可读文字不进生成图，后期叠字。' },
     { type:'video', title:'⑤ 视频（探针先行）', content:'先花小钱试最难一镜，逐秒挑毛病再报喜；探针不过关停，不批量。\n详情里填模型/秒数/预估，生成后填实际花费，废片标「废片」。' },
   ];

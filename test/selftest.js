@@ -77,6 +77,7 @@ async function main() {
 
     console.log('[流水线状态 / meta / 预算]');
     check('页面含流水线条与建流水线按钮', html.includes('id="pipeline"') && html.includes('建流水线') && html.includes('未锁资产') && html.includes('未点头'));
+    check('页面含主体库/分镜宫格/时间线/风格卡/引用显示', html.includes('主体库') && html.includes('分镜宫格') && html.includes('待重跑') && html.includes('id="timeline"') && html.includes('风格卡 · 写实克制') && html.includes('引用了谁'));
     const shot = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'storyboard', title: '镜07 分镜卡', status: 'review', meta: { model: 'Seedance Mini', seconds: 5, estCost: 2.5 } }) });
     check('带 status/meta 建节点', shot.status === 201 && shot.data.status === 'review' && shot.data.meta.model === 'Seedance Mini' && shot.data.meta.seconds === 5 && shot.data.meta.estCost === 2.5 && shot.data.meta.actualCost === null);
     const approved = await req('/api/nodes/' + shot.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ status: 'approved', meta: { actualCost: 2.48 }, version: shot.data.version }) });

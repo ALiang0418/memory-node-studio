@@ -66,7 +66,7 @@
     background:#121838f5; border:1px solid #4a5ac0; border-radius:16px; padding:14px; }
   #detail textarea { width:100%; height:140px; resize:vertical; }
   #detail input { width:100%; margin-bottom:8px; }
-  #detail .row { display:flex; gap:8px; margin-top:8px; }
+  #detail .row { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
   /* 邀请码登录 */
   #join { position:fixed; inset:0; z-index:50; display:flex; align-items:center; justify-content:center; background:#0b1026cc; }
   #join .card { width:min(360px, calc(100vw - 40px)); background:#141b44; border:1px solid #4a5ac0; border-radius:20px; padding:26px; text-align:center; }
@@ -188,6 +188,15 @@
   #searchInput { width:150px; padding:5px 9px; font-size:12px; }
   #searchCount { font-size:11px; color:#ffd479; min-width:34px; }
   @media (max-width:860px){ #searchInput{ width:110px; } }
+  /* 小地图：大画布导航（学 TapNow minimap，自有实现） */
+  #minimap { position:fixed; right:14px; bottom:14px; width:184px; height:124px; z-index:26;
+    background:#121838e8; border:1px solid #36448c; border-radius:12px; cursor:pointer; overflow:hidden; }
+  #minimap .mmTitle { position:absolute; left:8px; top:5px; font-size:10px; color:#7f8cd6; pointer-events:none; }
+  #minimap .mmDot { position:absolute; width:5px; height:5px; border-radius:50%; background:#9db4ff; pointer-events:none; }
+  #minimap .mmDot.sel { background:#ffd479; width:7px; height:7px; }
+  #minimap .mmDot.failed { background:#ff9d9d; }
+  #minimap .mmView { position:absolute; border:1.5px solid #ffd479; border-radius:3px; pointer-events:none; }
+  @media (max-width:860px){ #minimap{ display:none; } }
   @media (max-width: 860px) {
     #timeline { display:none; left:10px; right:10px; width:auto; transform:none; bottom:calc(340px + env(safe-area-inset-bottom)); }
     #timeline.open { display:block; }
@@ -225,6 +234,7 @@
 </header>
 
 <div id="pipeline" title="点阶段高亮该类节点，再点取消"></div>
+<div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
   <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或点右上角「＋ 放节点」。朋友和 agent 放的东西会实时出现在这里。</p></div>
 <div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
@@ -276,6 +286,7 @@
   <div id="dRefs"></div>
   <div class="row">
     <button id="dSave">保存</button>
+    <button id="dDuplicate" title="复制一份做变体/改稿（Ctrl+D）：保留上游引用，状态重置草稿，须重新点头">复制节点</button>
     <button id="dConnect">连线到…</button>
     <button id="dDelete">删除</button>
     <button id="dClose">关闭</button>
@@ -324,7 +335,22 @@ let stageFilter = null;
 let searchQuery = '', statusFilter = '';
 let highlightIds = null, highlightSubject = null;
 let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null, zoom = 1;
-function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; }
+function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; if (typeof renderMinimap === 'function') renderMinimap(); }
+let mmBounds = null;
+function renderMinimap() {
+  const mm = $('minimap'); if (!mm) return;
+  if (!canvas.nodes.length) { mmBounds = null; mm.innerHTML = '<span class="mmTitle">小地图</span>'; return; }
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  for (const n of canvas.nodes) { minX=Math.min(minX,n.x); minY=Math.min(minY,n.y); maxX=Math.max(maxX,n.x+280); maxY=Math.max(maxY,n.y+200); }
+  const pad=120; minX-=pad; minY-=pad; maxX+=pad; maxY+=pad;
+  const W=184,H=124, sc=Math.min(W/(maxX-minX), H/(maxY-minY));
+  const ox=(W-(maxX-minX)*sc)/2, oy=(H-(maxY-minY)*sc)/2;
+  mmBounds={minX,minY,sc,ox,oy};
+  const vx=(-pan.x)/zoom, vy=(-pan.y)/zoom, vw=innerWidth/zoom, vh=innerHeight/zoom;
+  mm.innerHTML='<span class="mmTitle">小地图</span>'
+    + canvas.nodes.map(n=>`<span class="mmDot ${n.id===selectedId?'sel':''} ${nodeStatus(n)==='failed'?'failed':''}" style="left:${ox+(n.x+110-minX)*sc}px;top:${oy+(n.y+40-minY)*sc}px"></span>`).join('')
+    + `<span class="mmView" style="left:${ox+(vx-minX)*sc}px;top:${oy+(vy-minY)*sc}px;width:${Math.max(10,vw*sc)}px;height:${Math.max(8,vh*sc)}px"></span>`;
+}
 
 const $ = (id) => document.getElementById(id);
 async function api(path, opts = {}) {
@@ -589,6 +615,7 @@ function render() {
       <div class="by">${esc(n.author)} · v${n.version}</div>
     </div>`).join('');
   renderEdges();
+  renderMinimap();
   renderChat();
   bindNodes();
 }
@@ -696,6 +723,31 @@ $('dSave').onclick = async () => {
 };
 $('dDelete').onclick = async () => { if (selectedId && confirm('删除这个节点？')) await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; };
 $('dConnect').onclick = () => { connectFrom = selectedId; toast('再点另一个节点完成连线'); };
+/* 复制节点做变体（学 TapNow/LibTV 节点复制）：保留内容与上游引用，
+   状态一律重置草稿、实际花费清零——副本不能继承已锁/已点头绕过付费闸门 */
+async function duplicateNode() {
+  const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
+  try {
+    const m = n.meta || {};
+    const copy = await api('/api/nodes', { method:'POST', body: JSON.stringify({
+      type:n.type, title:n.title + '（副本）', content:n.content, url:n.url || '',
+      status:'draft', x:n.x + 300, y:n.y + 60,
+      meta:{ model:m.model || '', seconds:Number.isFinite(m.seconds)?m.seconds:null,
+        estCost:Number.isFinite(m.estCost)?m.estCost:null, actualCost:null } }) });
+    for (const e of canvas.edges.filter(e => e.to === n.id))
+      await api('/api/edges', { method:'POST', body: JSON.stringify({ from:e.from, to:copy.id, label:e.label || '' }) });
+    selectedId = copy.id;
+    toast('已复制为草稿副本，上游引用已带上；改完重新审、重新点头再付费');
+  } catch (e) { toast(e.message, true); }
+}
+$('dDuplicate').onclick = duplicateNode;
+$('minimap').addEventListener('pointerdown', (ev) => {
+  if (!mmBounds) return;
+  const r = $('minimap').getBoundingClientRect();
+  const wx = mmBounds.minX + (ev.clientX - r.left - mmBounds.ox) / mmBounds.sc;
+  const wy = mmBounds.minY + (ev.clientY - r.top - mmBounds.oy) / mmBounds.sc;
+  pan.x = innerWidth/2 - wx*zoom; pan.y = innerHeight/2 - wy*zoom; applyView();
+});
 
 
 $('subjectBtn').onclick = () => togglePanel('subjectPanel', renderSubjects);
@@ -750,6 +802,7 @@ $('searchInput').addEventListener('keydown', (e) => {
 $('statusFilter').onchange = (e) => { statusFilter = e.target.value; render(); };
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('searchInput').focus(); $('searchInput').select(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedId && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); duplicateNode(); }
 });
 function mdCell(v) { return String(v ?? '').replace(/\|/g, '｜').replace(/\s*\n\s*/g, ' '); }
 function buildShotTable() {

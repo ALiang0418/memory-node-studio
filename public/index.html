@@ -202,6 +202,12 @@
   #minimap .mmDot.failed { background:#ff9d9d; }
   #minimap .mmView { position:absolute; border:1.5px solid #ffd479; border-radius:3px; pointer-events:none; }
   @media (max-width:860px){ #minimap{ display:none; } }
+  /* Shift 多选+批量标记（学 TapNow Shift 多选后顶部工具条，自有闸门：批量不许已锁/已点头） */
+  .node.multi { outline:3px dashed #6ab8ff; outline-offset:3px; }
+  #batchBar { position:fixed; left:50%; transform:translateX(-50%); top:104px; z-index:35; display:none;
+    gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px);
+    background:#121838f2; border:1px solid #6ab8ff88; border-radius:12px; padding:8px 10px; font-size:12px; }
+  #batchBar b { color:#6ab8ff; }
   /* 双击空白快速加节点菜单（学 TapNow/LibTV 双击建节点，自有实现） */
   #quickAdd { position:fixed; z-index:40; display:none; background:#121838f2; border:1px solid #ffd47988;
     border-radius:12px; padding:8px; box-shadow:0 12px 36px #000a; }
@@ -233,9 +239,10 @@
   <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋ 建流水线</button>
   <span id="searchBox"><input id="searchInput" placeholder="搜节点 Ctrl+K" title="搜标题/内容/作者，回车定位第一个，Esc 清除">
   <select id="statusFilter" title="按状态筛选"><option value="">全部状态</option><option value="draft">草稿</option><option value="review">待审</option><option value="locked">已锁</option><option value="approved">已点头</option><option value="done">完成</option><option value="failed">废片</option></select>
+  <select id="pinFilter" title="按颜色标记筛选"><option value="">全部标记</option><option value="red">红·待办急</option><option value="yellow">黄·待审</option><option value="green">绿·可用</option><option value="blue">蓝·参考</option><option value="none">无标记</option></select>
   <span id="searchCount"></span></span>
   <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
-  <button id="fitBtn" title="缩放平移到能看见全部节点">看全图</button>
+  <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
   <button id="addNodeBtn">＋ 放节点</button>
   <button id="exportBtn" title="导出备份（防免费档丢数据）">导出备份</button>
   <button id="importBtn" title="从备份文件恢复">导入</button>
@@ -244,6 +251,13 @@
 </header>
 
 <div id="pipeline" title="点阶段高亮该类节点，再点取消"></div>
+<div id="batchBar"><b id="batchCount"></b>
+  <select id="batchPin"><option value="">无标记</option><option value="red">红·待办急</option><option value="yellow">黄·待审</option><option value="green">绿·可用</option><option value="blue">蓝·参考</option></select>
+  <button id="batchPinBtn" title="给选中的节点一起打颜色标记">批量打标记</button>
+  <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
+  <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
+  <button id="batchClear">取消多选</button>
+  <span style="color:#93a0d8">Shift+点节点多选；已锁/已点头不批量，逐个点头</span></div>
 <div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
 <div id="quickAdd"><div class="qaTitle">在这里放一个节点（Esc 取消）</div></div>
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
@@ -347,7 +361,8 @@ let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [] };
 const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
 const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video'], label:'图片/视频' } ];
 let stageFilter = null;
-let searchQuery = '', statusFilter = '';
+let searchQuery = '', statusFilter = '', pinFilter = '';
+let multiIds = new Set();
 let highlightIds = null, highlightSubject = null;
 let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null, zoom = 1;
 function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; if (typeof renderMinimap === 'function') renderMinimap(); }
@@ -602,6 +617,8 @@ function metaLine(n) {
 }
 function nodeMatches(n) {
   if (statusFilter && nodeStatus(n) !== statusFilter) return false;
+  if (pinFilter === 'none' && n.meta && n.meta.pin) return false;
+  if (pinFilter && pinFilter !== 'none' && (!n.meta || n.meta.pin !== pinFilter)) return false;
   if (!searchQuery) return true;
   const q = searchQuery.toLowerCase();
   return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || ''].join(' ').toLowerCase().includes(q);
@@ -615,11 +632,11 @@ function render() {
     : '暂时只有你';
   $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
   renderPipeline(); renderTimeline(); $('rerunBtn').textContent = '待重跑 ' + canvas.nodes.filter(n => nodeStatus(n) === 'failed').length;
-  $('searchCount').textContent = (searchQuery || statusFilter) ? canvas.nodes.filter(nodeMatches).length + '/' + canvas.nodes.length : '';
+  $('searchCount').textContent = (searchQuery || statusFilter || pinFilter) ? canvas.nodes.filter(nodeMatches).length + '/' + canvas.nodes.length : '';
   sizeWorld();
   const nodesEl = $('nodes');
   nodesEl.innerHTML = canvas.nodes.map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${multiIds.has(n.id) ? 'multi' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
       <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
@@ -631,6 +648,7 @@ function render() {
     </div>`).join('');
   renderEdges();
   renderMinimap();
+  renderBatchBar();
   renderChat();
   bindNodes();
 }
@@ -653,6 +671,21 @@ function closeLightbox() { $('lightbox').classList.remove('open'); $('lbLeft').i
 $('lbClose').onclick = closeLightbox;
 $('lightbox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'lightbox') closeLightbox(); });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeLightbox(); });
+function renderBatchBar() {
+  multiIds = new Set([...multiIds].filter(id => canvas.nodes.some(n => n.id === id)));
+  const bar = $('batchBar'); if (!bar) return;
+  bar.style.display = multiIds.size ? 'flex' : 'none';
+  $('batchCount').textContent = '已多选 ' + multiIds.size + ' 个';
+}
+async function batchApply(makeBody, label) {
+  const ids = [...multiIds]; let ok = 0;
+  for (const id of ids) {
+    const n = canvas.nodes.find(x => x.id === id); if (!n) continue;
+    try { await api('/api/nodes/' + id, { method:'PATCH', body: JSON.stringify({ ...makeBody(n), version:n.version }) }); ok++; }
+    catch (e) { toast('「' + n.title + '」' + e.message, true); }
+  }
+  toast(label + ' ' + ok + '/' + ids.length + ' 个' + (ok < ids.length ? '，没成的多半是版本冲突，刷新后再试' : ''));
+}
 function bindNodes() {
   document.querySelectorAll('.node').forEach(el => {
     el.addEventListener('dblclick', (ev) => { ev.stopPropagation(); openLightbox(el.dataset.id); });
@@ -666,6 +699,8 @@ function bindNodes() {
         api('/api/edges', { method: 'POST', body: JSON.stringify({ from: connectFrom, to: id }) }).catch(e => toast(e.message, true));
         connectFrom = null; return;
       }
+      if (ev.shiftKey) { multiIds.has(id) ? multiIds.delete(id) : multiIds.add(id);
+        selectedId = id; render(); ev.stopPropagation(); return; }
       selectedId = id; openDetail(); render();
       const node = canvas.nodes.find(n => n.id === id);
       dragging = { id, dx: (ev.clientX - pan.x) / zoom - node.x, dy: (ev.clientY - pan.y) / zoom - node.y, moved: false };
@@ -716,6 +751,7 @@ document.addEventListener('pointerup', async () => {
 $('canvasWrap').addEventListener('pointerdown', (ev) => {
   if (ev.target.closest('.node')) return;
   panning = { dx: ev.clientX - pan.x, dy: ev.clientY - pan.y };
+  multiIds.clear();
   selectedId = null; $('detail').style.display = 'none'; render();
 });
 $('canvasWrap').addEventListener('wheel', (ev) => {
@@ -858,8 +894,15 @@ $('searchInput').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.target.value = ''; searchQuery = ''; render(); e.target.blur(); }
 });
 $('statusFilter').onchange = (e) => { statusFilter = e.target.value; render(); };
+$('pinFilter').onchange = (e) => { pinFilter = e.target.value; render(); };
+$('batchClear').onclick = () => { multiIds.clear(); render(); };
+$('batchPinBtn').onclick = () => batchApply(() => ({ meta:{ pin:$('batchPin').value } }), '已批量打标记');
+$('batchStatusBtn').onclick = () => { const st = $('batchStatus').value;
+  if (!['draft','review','failed'].includes(st)) { toast('批量只许草稿/待审/废片，已锁/已点头逐个点头', true); return; }
+  batchApply(() => ({ status:st }), '已批量改状态为「' + STATUS_LABELS[st] + '」'); };
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('searchInput').focus(); $('searchInput').select(); }
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) fitAll();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedId && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); duplicateNode(); }
 });
 function mdCell(v) { return String(v ?? '').replace(/\|/g, '｜').replace(/\s*\n\s*/g, ' '); }

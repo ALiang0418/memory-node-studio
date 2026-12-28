@@ -50,6 +50,8 @@ function cleanMeta(meta) {
     seconds: cleanNum(m.seconds, 3600),
     estCost: cleanNum(m.estCost, 100000),
     actualCost: cleanNum(m.actualCost, 100000),
+    pin: ['red','yellow','green','blue'].includes(m.pin) ? m.pin : '',
+    protect: m.protect === true,
   };
 }
 
@@ -473,6 +475,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (nodeMatch && req.method === 'DELETE') {
         const node = db.nodes.find(n => n.id === nodeMatch[1]);
+        if (node && node.meta && node.meta.protect === true) return sendJson(res, 403, { error: '这个节点已锁定防误删，先在详情里取消锁定再删' });
         db.nodes = db.nodes.filter(n => n.id !== nodeMatch[1]);
         db.edges = db.edges.filter(e => e.from !== nodeMatch[1] && e.to !== nodeMatch[1]);
         audit(actor.name, 'delete_node', node ? node.title : nodeMatch[1]); saveDb(); broadcastCanvas();

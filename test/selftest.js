@@ -87,6 +87,16 @@ async function main() {
     check('非法 status 清洗为 draft、坏数字清空、模型截断', badStatus.data.status === 'draft' && badStatus.data.meta.seconds === null && badStatus.data.meta.estCost === null && badStatus.data.meta.model.length === 80);
     const badPatch = await req('/api/nodes/' + badStatus.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ status: 'nope', version: badStatus.data.version }) });
     check('PATCH 非法 status 清洗为 draft', badPatch.status === 200 && badPatch.data.status === 'draft');
+    const pinned = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'asset', title: '定妆照防删', meta: { pin: 'red', protect: true } }) });
+    check('Pin 颜色标记+锁定防误删写入 meta', pinned.status === 201 && pinned.data.meta.pin === 'red' && pinned.data.meta.protect === true);
+    const badPin = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '坏标记', meta: { pin: 'pink;evil', protect: 'yes' } }) });
+    check('非法 pin/protect 清洗', badPin.data.meta.pin === '' && badPin.data.meta.protect === false);
+    const delProtected = await req('/api/nodes/' + pinned.data.id, { method: 'DELETE', headers: auth });
+    check('锁定节点删除被拒 403', delProtected.status === 403);
+    const unprotect = await req('/api/nodes/' + pinned.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ meta: { protect: false }, version: pinned.data.version }) });
+    const delAfter = await req('/api/nodes/' + pinned.data.id, { method: 'DELETE', headers: auth });
+    check('取消锁定后可删、pin 在 PATCH 合并保留', unprotect.data.meta.pin === 'red' && delAfter.status === 200);
+    check('首页含 Pin/锁定防误删文案', html.includes('颜色标记 Pin') && html.includes('锁定防误删'));
 
     console.log('[SSE 实时推送]');
     const sseText = await new Promise(async (resolve) => {

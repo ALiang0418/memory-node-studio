@@ -139,6 +139,11 @@
   .badge-draft { background:#2a2f4a; color:#9aa6d8; }
   .badge-review { background:#4a3a10; color:#ffd479; }
   .badge-locked, .badge-approved, .badge-done { background:#123d2a; color:#7be0a8; }
+  .pinDot { display:inline-block; width:11px; height:11px; border-radius:50%; margin-left:6px; vertical-align:-1px; border:2px solid #0b1026; }
+  .pin-red{background:#ff5d5d}.pin-yellow{background:#ffd479}.pin-green{background:#7be0a8}.pin-blue{background:#6ab8ff}
+  .node.pinned-red{border-top:4px solid #ff5d5d}.node.pinned-yellow{border-top:4px solid #ffd479}
+  .node.pinned-green{border-top:4px solid #7be0a8}.node.pinned-blue{border-top:4px solid #6ab8ff}
+  .protectMark{font-size:11px;color:#ffd479;margin-left:6px}
   .badge-failed { background:#4a1620; color:#ff9d9d; }
   .node .metaLine { margin-top:6px; font-size:11px; color:#ffd479; }
   .node .gate { margin-top:6px; font-size:11px; font-weight:700; color:#ffb38b; background:#3a2410; border:1px solid #c07830; border-radius:8px; padding:4px 8px; }
@@ -289,6 +294,9 @@
     <div><label>预估（元）</label><input id="dEst" type="number" min="0" step="0.01" placeholder="元"></div>
     <div><label>实际（元）</label><input id="dActual" type="number" min="0" step="0.01" placeholder="元"></div>
   </div>
+  <label>颜色标记 Pin（学 TapNow：红=待办急、黄=待审、绿=可用、蓝=参考）</label>
+  <select id="dPin"><option value="">无标记</option><option value="red">红 · 待办急</option><option value="yellow">黄 · 待审</option><option value="green">绿 · 可用</option><option value="blue">蓝 · 参考</option></select>
+  <label style="display:flex;gap:6px;align-items:center;font-size:13px;color:#cdd6ff"><input type="checkbox" id="dProtect" style="width:auto"> 锁定防误删（锁了删不掉，先取消锁定才能删）</label>
   <div id="dRefs"></div>
   <div class="row">
     <button id="dSave">保存</button>
@@ -512,7 +520,7 @@ function renderSubjects() {
     const used = shots.filter(x => down.has(x.id)).length;
     return `<div class="subjectCard ${highlightSubject === n.id ? 'on' : ''}" data-subject="${n.id}">
       ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<img alt="">'}
-      <div><div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span></div>
+      <div><div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
       <div class="d">被 ${used} 个分镜/视频引用 · 未引用镜头 ${shots.length - used} 个</div></div></div>`;
   }).join('') : '<div class="sub">还没有资产节点，先建流水线或放资产图。</div>';
   $('subjectList').querySelectorAll('[data-subject]').forEach(el => {
@@ -529,7 +537,7 @@ function renderGrid() {
   $('shotGrid').innerHTML = cells.length ? cells.map(n => `
     <div class="shotCell">
       ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
-      <div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span></div>
+      <div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
       <div class="row"><button data-locate="${n.id}">定位</button>
       ${nodeStatus(n) === 'failed' ? `<button data-unfail="${n.id}">取消重跑</button>` : `<button data-fail="${n.id}">标废重跑</button>`}</div>
     </div>`).join('') : '<div class="sub">还没有分镜/图片节点。</div>';
@@ -611,8 +619,8 @@ function render() {
   sizeWorld();
   const nodesEl = $('nodes');
   nodesEl.innerHTML = canvas.nodes.map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.id === selectedId ? 'selected' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
-      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
       ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
@@ -676,6 +684,8 @@ function openDetail() {
   $('dSeconds').value = Number.isFinite(m.seconds) ? m.seconds : '';
   $('dEst').value = Number.isFinite(m.estCost) ? m.estCost : '';
   $('dActual').value = Number.isFinite(m.actualCost) ? m.actualCost : '';
+  $('dPin').value = m.pin || ''; $('dProtect').checked = m.protect === true;
+  $('dDelete').textContent = m.protect ? '已锁定·删不掉' : '删除';
   const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
   const up = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
   const down = canvas.edges.filter(e => e.from === n.id).map(e => byId[e.to]).filter(Boolean);
@@ -725,11 +735,14 @@ $('dSave').onclick = async () => {
       status: $('dStatus').value,
       meta: { model: $('dModel').value.trim(), seconds: $('dSeconds').value === '' ? null : Number($('dSeconds').value),
         estCost: $('dEst').value === '' ? null : Number($('dEst').value),
-        actualCost: $('dActual').value === '' ? null : Number($('dActual').value) } }) });
+        actualCost: $('dActual').value === '' ? null : Number($('dActual').value),
+        pin: $('dPin').value, protect: $('dProtect').checked } }) });
     toast('已保存');
   } catch (e) { toast(e.message, true); }
 };
-$('dDelete').onclick = async () => { if (selectedId && confirm('删除这个节点？')) await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; };
+$('dDelete').onclick = async () => { const n = canvas.nodes.find(x => x.id === selectedId);
+  if (n && n.meta && n.meta.protect) { toast('这个节点已锁定防误删，先取消勾选锁定并保存，再删', true); return; }
+  if (selectedId && confirm('删除这个节点？')) { try { await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; } catch (e) { toast(e.message, true); } } };
 $('dConnect').onclick = () => { connectFrom = selectedId; toast('再点另一个节点完成连线'); };
 /* 复制节点做变体（学 TapNow/LibTV 节点复制）：保留内容与上游引用，
    状态一律重置草稿、实际花费清零——副本不能继承已锁/已点头绕过付费闸门 */
@@ -741,7 +754,7 @@ async function duplicateNode() {
       type:n.type, title:n.title + '（副本）', content:n.content, url:n.url || '',
       status:'draft', x:n.x + 300, y:n.y + 60,
       meta:{ model:m.model || '', seconds:Number.isFinite(m.seconds)?m.seconds:null,
-        estCost:Number.isFinite(m.estCost)?m.estCost:null, actualCost:null } }) });
+        estCost:Number.isFinite(m.estCost)?m.estCost:null, actualCost:null, pin:m.pin || '', protect:false } }) });
     for (const e of canvas.edges.filter(e => e.to === n.id))
       await api('/api/edges', { method:'POST', body: JSON.stringify({ from:e.from, to:copy.id, label:e.label || '' }) });
     selectedId = copy.id;

@@ -183,6 +183,10 @@
   #timelineTrack { display:flex; gap:8px; overflow-x:auto; scrollbar-width:thin; padding-bottom:2px; }
   .tlClip { flex:0 0 auto; width:118px; border:1px solid #2a3570; border-radius:10px; padding:6px; cursor:pointer; background:#0d1330; }
   .tlClip:hover { border-color:#ffd479; }
+  .tlClip[draggable="true"] { cursor:grab; }
+  .tlClip.dragOver { border-color:#ffd479; box-shadow:-3px 0 0 #ffd479; }
+  .tlClip .mv { display:flex; gap:4px; margin-top:5px; }
+  .tlClip .mv button { flex:1; padding:2px 0; font-size:11px; }
   .tlClip .t { font-size:11px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .tlClip .d { font-size:11px; color:#93a0d8; margin-top:3px; }
   #dRefs { font-size:12px; line-height:1.7; color:#b9c2f2; margin-top:10px; }
@@ -292,7 +296,7 @@
 <div id="rerunPanel" class="panel" style="right:14px;top:104px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
   <h3>待重跑清单</h3><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
   <div id="rerunList"></div></div>
-<div id="timeline"><div class="head"><span>时间线</span><b id="tlTotal"></b><span style="color:#7f8cd6">按镜号/创建时间排，暂不支持拖拽排序</span></div>
+<div id="timeline"><div class="head"><span>时间线</span><b id="tlTotal"></b><span style="color:#7f8cd6">拖片段左右调序（手机点 ◀ ▶），顺序会保存；没排过的按镜号</span></div>
   <div id="timelineTrack"></div></div>
 <div id="detail">
   <input id="dTitle" placeholder="标题">
@@ -520,16 +524,54 @@ function locateNode(id) {
   pan.y = innerHeight / 2 - (n.y + 80) * zoom;
   applyView(); render(); openDetail();
 }
+function byTimeline(a, b) {
+  const oa = a.meta && Number.isFinite(a.meta.tlOrder) ? a.meta.tlOrder : null;
+  const ob = b.meta && Number.isFinite(b.meta.tlOrder) ? b.meta.tlOrder : null;
+  if (oa !== null && ob !== null && oa !== ob) return oa - ob;
+  if (oa !== null && ob === null) return -1;
+  if (oa === null && ob !== null) return 1;
+  return byShot(a, b);
+}
+async function saveTimelineOrder(vids) {
+  let ok = 0, fail = 0;
+  for (let i = 0; i < vids.length; i++) {
+    const n = vids[i];
+    if (n.meta && n.meta.tlOrder === i) continue;
+    try { await api('/api/nodes/' + n.id, { method:'PATCH', body: JSON.stringify({ meta:{ tlOrder:i }, version:n.version }) }); ok++; }
+    catch { fail++; }
+  }
+  toast(fail ? `时间线顺序保存 ${ok} 条，${fail} 条冲突请刷新重试` : '时间线顺序已保存（只调顺序，不动源视频节点）', !!fail);
+}
+function moveTimeline(id, dir) {
+  const vids = canvas.nodes.filter(n => n.type === 'video').sort(byTimeline);
+  const i = vids.findIndex(n => n.id === id); const j = i + dir;
+  if (i < 0 || j < 0 || j >= vids.length) return;
+  [vids[i], vids[j]] = [vids[j], vids[i]];
+  saveTimelineOrder(vids);
+}
 function renderTimeline() {
-  const vids = canvas.nodes.filter(n => n.type === 'video').sort(byShot);
+  const vids = canvas.nodes.filter(n => n.type === 'video').sort(byTimeline);
   let total = 0, unknown = 0;
   for (const n of vids) { const sec = n.meta && n.meta.seconds; if (Number.isFinite(sec)) total += sec; else unknown++; }
   $('tlTotal').textContent = vids.length ? `${vids.length} 条 · 合计 ${total} 秒${unknown ? `（${unknown} 条没填秒数）` : ''}` : '还没有视频节点';
-  $('timelineTrack').innerHTML = vids.map(n => `
-    <div class="tlClip" data-locate="${n.id}"><div class="t">${esc(n.title)}</div>
-    <div class="d">${Number.isFinite(n.meta && n.meta.seconds) ? n.meta.seconds + '秒 · ' : ''}${STATUS_LABELS[nodeStatus(n)]}</div></div>`).join('')
+  $('timelineTrack').innerHTML = vids.map((n, i) => `
+    <div class="tlClip" draggable="true" data-locate="${n.id}" title="拖动调序，点标题定位"><div class="t">${i + 1}. ${esc(n.title)}</div>
+    <div class="d">${Number.isFinite(n.meta && n.meta.seconds) ? n.meta.seconds + '秒 · ' : ''}${STATUS_LABELS[nodeStatus(n)]}</div>
+    <div class="mv"><button data-mv="-1" data-id="${n.id}" title="往前挪">◀</button><button data-mv="1" data-id="${n.id}" title="往后挪">▶</button></div></div>`).join('')
     || '<span style="font-size:12px;color:#7f8cd6">生成视频节点后会出现在这里</span>';
-  $('timelineTrack').querySelectorAll('[data-locate]').forEach(el => { el.onclick = () => locateNode(el.dataset.locate); });
+  $('timelineTrack').querySelectorAll('[data-locate]').forEach(el => {
+    el.onclick = (e) => { if (!e.target.closest('[data-mv]')) locateNode(el.dataset.locate); };
+    el.ondragstart = (e) => { e.dataTransfer.setData('text/plain', el.dataset.locate); e.dataTransfer.effectAllowed = 'move'; };
+    el.ondragover = (e) => { e.preventDefault(); el.classList.add('dragOver'); };
+    el.ondragleave = () => el.classList.remove('dragOver');
+    el.ondrop = (e) => { e.preventDefault(); el.classList.remove('dragOver');
+      const fromId = e.dataTransfer.getData('text/plain'); if (!fromId || fromId === el.dataset.locate) return;
+      const list = canvas.nodes.filter(n => n.type === 'video').sort(byTimeline);
+      const from = list.findIndex(n => n.id === fromId), to = list.findIndex(n => n.id === el.dataset.locate);
+      if (from < 0 || to < 0) return;
+      const [moved] = list.splice(from, 1); list.splice(to, 0, moved); saveTimelineOrder(list); };
+  });
+  $('timelineTrack').querySelectorAll('[data-mv]').forEach(b => { b.onclick = (e) => { e.stopPropagation(); moveTimeline(b.dataset.id, Number(b.dataset.mv)); }; });
 }
 function renderSubjects() {
   const assets = canvas.nodes.filter(n => n.type === 'asset' || (n.type === 'image' && /资产|定妆|三视图|角色|场景|道具/.test(n.title)));

@@ -52,6 +52,7 @@ function cleanMeta(meta) {
     actualCost: cleanNum(m.actualCost, 100000),
     pin: ['red','yellow','green','blue'].includes(m.pin) ? m.pin : '',
     protect: m.protect === true,
+    tlOrder: cleanNum(m.tlOrder, 100000),
   };
 }
 

@@ -53,6 +53,7 @@ function cleanMeta(meta) {
     pin: ['red','yellow','green','blue'].includes(m.pin) ? m.pin : '',
     protect: m.protect === true,
     tlOrder: cleanNum(m.tlOrder, 100000),
+    assetVersion: m.assetVersion ? String(m.assetVersion).trim().slice(0, 20) : '',
   };
 }
 

@@ -212,6 +212,14 @@
     gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px);
     background:#121838f2; border:1px solid #6ab8ff88; border-radius:12px; padding:8px 10px; font-size:12px; }
   #batchBar b { color:#6ab8ff; }
+  #compareBox { position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center; background:rgba(5,8,25,.82); padding:14px; }
+  #compareBox.open { display:flex; }
+  #compareCard { width:min(980px,96vw); max-height:92vh; overflow-y:auto; background:#121a3d; border:1px solid #33448f; border-radius:16px; padding:16px; }
+  #compareCols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .cmpCol img, .cmpCol video { width:100%; max-height:46vh; object-fit:contain; background:#0d1330; border-radius:10px; }
+  .cmpCol .cmpBody { white-space:pre-wrap; font-size:12px; line-height:1.6; color:#cdd6ff; max-height:24vh; overflow-y:auto; }
+  .verTag { color:#ffd479; font-size:11px; margin-left:6px; }
+  @media (max-width:700px){ #compareCols { grid-template-columns:1fr; } }
   #boxSel { position:fixed; z-index:34; display:none; border:2px dashed #6ab8ff; background:#6ab8ff22; pointer-events:none; }
   /* 双击空白快速加节点菜单（学 TapNow/LibTV 双击建节点，自有实现） */
   #quickAdd { position:fixed; z-index:40; display:none; background:#121838f2; border:1px solid #ffd47988;
@@ -261,6 +269,7 @@
   <button id="batchPinBtn" title="给选中的节点一起打颜色标记">批量打标记</button>
   <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
+  <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
   <button id="batchClear">取消多选</button>
   <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；已锁/已点头不批量，逐个点头</span></div>
 <div id="boxSel"></div>
@@ -287,8 +296,15 @@
 </div>
 
 
+<div id="compareBox"><div id="compareCard">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">版本对比 · 选定稿版，旧版归档别混用</h3><button id="cmpClose">关闭 Esc</button></div>
+  <div id="cmpDiff" style="font-size:12px;color:#ffd479;line-height:1.7;margin:8px 0"></div>
+  <div id="compareCols"></div>
+  <div style="font-size:12px;color:#93a0d8;margin-top:10px">学 LibTV 角色卡锁版：定稿版编版本号（如 v2），后面只调定稿卡、不重新描述长相；换装/换发型就升版本号，旧版留着归档。对比只看不改，不花钱。</div>
+</div></div>
+
 <div id="subjectPanel" class="panel"><h3>主体库 · 资产角色卡</h3>
-  <div class="sub">点一张卡，高亮它连到的所有下游镜头；再点取消。没被引用的镜头数也标出来了。</div>
+  <div class="sub">点一张卡，高亮它连到的所有下游镜头；再点取消。版本号在节点详情里填（定稿版如 v2）；四件套按标题关键词粗查：主图/三视图/表情/设定说明，缺哪件先补哪件再生成。</div>
   <div id="subjectList"></div></div>
 <div id="gridPanel" class="panel"><h3>分镜宫格</h3>
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
@@ -309,6 +325,8 @@
   </select>
   <label>模型</label>
   <input id="dModel" placeholder="如 Seedance 2.0 / CogView-4">
+  <label>资产版本号（定稿版如 v1/v2，换装换发型就升版，旧版归档别混用）</label>
+  <input id="dAssetVersion" placeholder="如 v2（非资产可不填）">
   <div class="grid2">
     <div><label>秒数</label><input id="dSeconds" type="number" min="0" step="0.5" placeholder="秒"></div>
     <div><label>预估（元）</label><input id="dEst" type="number" min="0" step="0.01" placeholder="元"></div>
@@ -573,6 +591,18 @@ function renderTimeline() {
   });
   $('timelineTrack').querySelectorAll('[data-mv]').forEach(b => { b.onclick = (e) => { e.stopPropagation(); moveTimeline(b.dataset.id, Number(b.dataset.mv)); }; });
 }
+function subjectBase(title) {
+  return String(title || '').replace(/v\d+/gi, '').replace(/正面|侧面|背面|三视图|表情|设定|说明|主图|定妆/g, '').replace(/[\s·\-_()（）]/g, '');
+}
+function subjectKit(n, assets) {
+  const base = subjectBase(n.title);
+  const group = base ? assets.filter(x => subjectBase(x.title) === base) : [n];
+  const text = group.map(x => x.title + ' ' + (x.content || '')).join(' ');
+  const has = (re) => re.test(text);
+  const items = [['主图', has(/主图|定妆|正面/)], ['三视图', has(/三视图/) || (has(/正面/) && has(/侧面/) && has(/背面/))], ['表情', has(/表情/)], ['设定说明', has(/设定|说明|发型|服装/)]];
+  const missing = items.filter(([, ok]) => !ok).map(([k]) => k);
+  return '四件套粗查 ' + items.map(([k, ok]) => (ok ? '✓' : '缺') + k).join(' ') + (missing.length ? '（缺的先补，别靠模型现编侧脸）' : '（齐了，锁版后只调卡）');
+}
 function renderSubjects() {
   const assets = canvas.nodes.filter(n => n.type === 'asset' || (n.type === 'image' && /资产|定妆|三视图|角色|场景|道具/.test(n.title)));
   const shots = canvas.nodes.filter(n => ['storyboard','video'].includes(n.type));
@@ -582,7 +612,7 @@ function renderSubjects() {
     return `<div class="subjectCard ${highlightSubject === n.id ? 'on' : ''}" data-subject="${n.id}">
       ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<img alt="">'}
       <div><div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
-      <div class="d">被 ${used} 个分镜/视频引用 · 未引用镜头 ${shots.length - used} 个</div></div></div>`;
+      <div class="d">被 ${used} 个分镜/视频引用 · 未引用镜头 ${shots.length - used} 个${n.meta && n.meta.assetVersion ? ' · <span class="verTag">定稿版 ' + esc(n.meta.assetVersion) + '</span>' : ' · 未编版本号'}<br>${subjectKit(n, assets)}</div></div></div>`;
   }).join('') : '<div class="sub">还没有资产节点，先建流水线或放资产图。</div>';
   $('subjectList').querySelectorAll('[data-subject]').forEach(el => {
     el.onclick = () => {
@@ -655,6 +685,7 @@ function gateWarning(n) {
 }
 function metaLine(n) {
   const m = n.meta || {}; const parts = [];
+  if (m.assetVersion) parts.push('版 ' + m.assetVersion);
   if (m.model) parts.push(m.model);
   if (Number.isFinite(m.seconds)) parts.push(m.seconds + '秒');
   if (Number.isFinite(m.actualCost)) parts.push('实际 ¥' + m.actualCost);
@@ -722,7 +753,24 @@ function renderBatchBar() {
   const bar = $('batchBar'); if (!bar) return;
   bar.style.display = multiIds.size ? 'flex' : 'none';
   $('batchCount').textContent = '已多选 ' + multiIds.size + ' 个';
+  const cmp = $('batchCompare'); if (cmp) cmp.disabled = multiIds.size !== 2;
 }
+function openCompare() {
+  const list = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+  if (list.length !== 2) { toast('正好 Shift 选中两个节点再对比两版', true); return; }
+  const [a, b] = list;
+  const field = (n, k) => k === 'status' ? STATUS_LABELS[nodeStatus(n)] : k === 'version' ? ((n.meta && n.meta.assetVersion) || '未编版') : k === 'model' ? ((n.meta && n.meta.model) || '未填') : k === 'title' ? n.title : (n.content || '');
+  const diffs = [['标题','title'],['状态','status'],['版本号','version'],['模型','model'],['内容/生成词','content']]
+    .filter(([, k]) => field(a, k) !== field(b, k)).map(([label, k]) => label + '不同（左：' + String(field(a, k)).slice(0, 40) + ' / 右：' + String(field(b, k)).slice(0, 40) + '）');
+  $('cmpDiff').textContent = diffs.length ? '两版差异：' + diffs.join('；') + '。一次只改一个变量，选定稿版后把旧版标废/归档，别两版混着引用。' : '两版标题/状态/版本号/模型/内容都一样，可能是重复节点，留一版就行。';
+  $('compareCols').innerHTML = list.map(n => `<div class="cmpCol">
+    ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:24px">没有图片</div>'}
+    <h4>${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.assetVersion ? `<span class="verTag">定稿版 ${esc(n.meta.assetVersion)}</span>` : ''}</h4>
+    <div style="font-size:12px;color:#93a0d8">${LABELS[n.type] || n.type} · ${esc(n.author)} · 被 ${[...downstreamIds(n.id)].filter(id => id !== n.id).length} 个下游引用${metaLine(n) ? ' · ' + esc(metaLine(n)) : ''}</div>
+    <div class="cmpBody">${esc(n.content || '（没写内容）')}</div></div>`).join('');
+  $('compareBox').classList.add('open');
+}
+function closeCompare() { $('compareBox').classList.remove('open'); }
 async function batchApply(makeBody, label) {
   const ids = [...multiIds]; let ok = 0;
   for (const id of ids) {
@@ -768,7 +816,7 @@ function openDetail() {
   $('dSeconds').value = Number.isFinite(m.seconds) ? m.seconds : '';
   $('dEst').value = Number.isFinite(m.estCost) ? m.estCost : '';
   $('dActual').value = Number.isFinite(m.actualCost) ? m.actualCost : '';
-  $('dPin').value = m.pin || ''; $('dProtect').checked = m.protect === true;
+  $('dPin').value = m.pin || ''; $('dProtect').checked = m.protect === true; $('dAssetVersion').value = m.assetVersion || '';
   $('dDelete').textContent = m.protect ? '已锁定·删不掉' : '删除';
   const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
   const up = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
@@ -849,7 +897,7 @@ $('dSave').onclick = async () => {
       meta: { model: $('dModel').value.trim(), seconds: $('dSeconds').value === '' ? null : Number($('dSeconds').value),
         estCost: $('dEst').value === '' ? null : Number($('dEst').value),
         actualCost: $('dActual').value === '' ? null : Number($('dActual').value),
-        pin: $('dPin').value, protect: $('dProtect').checked } }) });
+        pin: $('dPin').value, protect: $('dProtect').checked, assetVersion: $('dAssetVersion').value.trim() } }) });
     const dn = [...downstreamIds(n.id)].filter(id => id !== n.id).length;
     toast(dn ? `已保存；下游 ${dn} 个可能受影响，确认要重审就点「标下游待重审」` : '已保存');
   } catch (e) { toast(e.message, true); }
@@ -996,6 +1044,10 @@ $('searchInput').addEventListener('keydown', (e) => {
 $('statusFilter').onchange = (e) => { statusFilter = e.target.value; render(); };
 $('pinFilter').onchange = (e) => { pinFilter = e.target.value; render(); };
 $('batchClear').onclick = () => { multiIds.clear(); render(); };
+$('batchCompare').onclick = openCompare;
+$('cmpClose').onclick = closeCompare;
+$('compareBox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'compareBox') closeCompare(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeCompare(); });
 $('batchPinBtn').onclick = () => batchApply(() => ({ meta:{ pin:$('batchPin').value } }), '已批量打标记');
 $('batchStatusBtn').onclick = () => { const st = $('batchStatus').value;
   if (!['draft','review','failed'].includes(st)) { toast('批量只许草稿/待审/废片，已锁/已点头逐个点头', true); return; }

@@ -87,15 +87,15 @@ async function main() {
     check('非法 status 清洗为 draft、坏数字清空、模型截断', badStatus.data.status === 'draft' && badStatus.data.meta.seconds === null && badStatus.data.meta.estCost === null && badStatus.data.meta.model.length === 80);
     const badPatch = await req('/api/nodes/' + badStatus.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ status: 'nope', version: badStatus.data.version }) });
     check('PATCH 非法 status 清洗为 draft', badPatch.status === 200 && badPatch.data.status === 'draft');
-    const pinned = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'asset', title: '定妆照防删', meta: { pin: 'red', protect: true } }) });
-    check('Pin 颜色标记+锁定防误删写入 meta', pinned.status === 201 && pinned.data.meta.pin === 'red' && pinned.data.meta.protect === true);
+    const pinned = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'asset', title: '定妆照防删', meta: { pin: 'red', protect: true, assetVersion: 'v2' } }) });
+    check('Pin 颜色标记+锁定防误删写入 meta', pinned.status === 201 && pinned.data.meta.pin === 'red' && pinned.data.meta.protect === true && pinned.data.meta.assetVersion === 'v2');
     const badPin = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '坏标记', meta: { pin: 'pink;evil', protect: 'yes' } }) });
     check('非法 pin/protect 清洗', badPin.data.meta.pin === '' && badPin.data.meta.protect === false);
     const delProtected = await req('/api/nodes/' + pinned.data.id, { method: 'DELETE', headers: auth });
     check('锁定节点删除被拒 403', delProtected.status === 403);
     const unprotect = await req('/api/nodes/' + pinned.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ meta: { protect: false }, version: pinned.data.version }) });
     const delAfter = await req('/api/nodes/' + pinned.data.id, { method: 'DELETE', headers: auth });
-    check('取消锁定后可删、pin 在 PATCH 合并保留', unprotect.data.meta.pin === 'red' && delAfter.status === 200);
+    check('取消锁定后可删、pin 在 PATCH 合并保留', unprotect.data.meta.pin === 'red' && unprotect.data.meta.assetVersion === 'v2' && delAfter.status === 200);
     check('首页含 Pin/锁定防误删文案', html.includes('颜色标记 Pin') && html.includes('锁定防误删'));
     check('首页含 Shift 多选批量标记/Pin筛选/F看全图', html.includes('batchBar') && html.includes('批量打标记') && html.includes('已锁/已点头不批量') && html.includes('id="pinFilter"') && html.includes('看全图 F'));
     check('首页含 Shift 框选与整组拖动', html.includes('id="boxSel"') && html.includes('finishBoxSelect') && html.includes('整组一起挪') && html.includes('dragging.group'));
@@ -197,6 +197,7 @@ async function main() {
     check('页面含双击空白加节点/建下游（草稿起步）', html.includes('id="quickAdd"') && html.includes('quickAddPos') && html.includes('NEXT_TYPE') && html.includes('dDownstream') && html.includes('双击画布空白处'));
     check('页面含空状态/头像/导出按钮', html.includes('画布还是空的') && html.includes('avatars') && html.includes('exportBtn'));
     check('页面含时间线拖拽排序持久化（只调顺序不动源节点）', html.includes('byTimeline') && html.includes('saveTimelineOrder') && html.includes('tlOrder') && html.includes('拖片段左右调序'));
+    check('页面含版本对比/资产版本号/四件套粗查（选定稿版别混用旧版）', html.includes('id="batchCompare"') && html.includes('openCompare') && html.includes('assetVersion') && html.includes('subjectKit') && html.includes('四件套粗查') && html.includes('旧版归档'));
     check('页面含下游影响提示/标下游待重审（只打标记不改状态）', html.includes('id="dImpact"') && html.includes('id="dMarkStale"') && html.includes('改这里会影响全部下游') && html.includes("meta:{ pin:'red' }") && html.includes('不动已锁/已点头'));
 
     console.log('[MCP HTTP + MCP Apps]');

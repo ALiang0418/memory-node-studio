@@ -363,8 +363,13 @@
   body.simple .node .tag { background:transparent; color:var(--label-3); padding:1px 0; }
   .warnDot { display:none; width:9px; height:9px; border-radius:50%; background:#ff5d5d; margin-left:7px; vertical-align:1px; }
   body.simple .warnDot { display:inline-block; }
-  #canvasSelect { max-width:170px; border-radius:99px; padding:7px 10px; font-size:13px; font-weight:600; }
-  @media (max-width:860px){ #canvasSelect{ max-width:118px; } body.simple header h1{ max-width:84px; } }
+  /* 画布切换器做显眼（ALiang 没找到新画布）：带「切换画布」标签的胶囊，当前画布名直接可见 */
+  .canvasSwitch { display:flex; align-items:center; gap:7px; padding:4px 6px 4px 13px; border-radius:99px;
+    background:rgba(255,212,121,.14); box-shadow:inset 0 0 0 1.5px rgba(255,212,121,.55); white-space:nowrap; }
+  .canvasSwitch .csLabel { font-size:13px; font-weight:700; color:#ffd479; }
+  #canvasSelect { max-width:230px; min-width:150px; border-radius:99px; padding:7px 10px; font-size:14px; font-weight:700; cursor:pointer; }
+  @media (max-width:860px){ .canvasSwitch .csLabel{ display:none; } #canvasSelect{ max-width:150px; min-width:118px; } body.simple header h1{ max-width:84px; } }
+  #canvasMenuList button.cur { color:#ffd479; font-weight:700; }
 
   /* 第三轮精修（ALiang 反馈）：滚动条细透明不挤页面 / 去边框套边框 / 字号五级阶梯 / 面板互斥 / 同操作只留一个入口 */
   :root { --fs-display:28px; --fs-title:20px; --fs-headline:17px; --fs-body:15px; --fs-sub:13px; --fs-caption:12px;
@@ -440,7 +445,7 @@
 <header>
   <div class="brand">
     <h1>回忆节点创作空间</h1>
-    <select id="canvasSelect" title="切换画布（多项目，每个画布节点独立）"></select><span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
+    <label class="canvasSwitch" title="点这里切换画布（多项目，每个画布节点独立）"><span class="csLabel">切换画布</span><select id="canvasSelect" aria-label="切换画布"></select></label><span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
   </div>
   <span class="sp"></span>
   <button id="searchBtn" title="搜索节点">⌕</button><button id="plusBtn" title="放一个节点">＋</button><span id="searchBox"><input id="searchInput" placeholder="搜节点 Ctrl+K" title="搜标题/内容/作者，回车定位第一个，Esc 清除"><span id="searchCount"></span></span>
@@ -469,7 +474,8 @@
         <div class="menuGroup">画布</div>
         <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
-        <div class="menuGroup">当前画布</div>
+        <div class="menuGroup">切换画布</div>
+        <div id="canvasMenuList"></div>
         <button id="newCanvasBtn" title="新建一个独立画布（新项目），旧画布完整保留">＋ 新建画布</button>
         <button id="renameCanvasBtn" title="给当前画布改名">重命名画布</button>
         <button id="tourBtn" title="新手引导，可跳过、可重看">？ 新手引导</button>
@@ -1100,6 +1106,18 @@ function render() {
     const html = canvas.canvases.map(c => `<option value="${esc(c.id)}">${esc(c.name)}（${c.nodes}）</option>`).join('');
     if (sel.innerHTML !== html) sel.innerHTML = html;
     sel.value = currentCanvasId;
+    const menuList = $('canvasMenuList');
+    if (menuList) {
+      const menuHtml = canvas.canvases.map(c => `<button data-canvas-id="${esc(c.id)}" class="${c.id === currentCanvasId ? 'cur' : ''}">${c.id === currentCanvasId ? '● ' : '○ '}${esc(c.name)}（${c.nodes} 个节点）</button>`).join('');
+      if (menuList.innerHTML !== menuHtml) {
+        menuList.innerHTML = menuHtml;
+        menuList.querySelectorAll('button').forEach(b => b.onclick = () => switchCanvas(b.dataset.canvasId).catch(e => toast(e.message, true)));
+      }
+    }
+    if (canvas.canvases.length > 1 && !localStorage.getItem('mn_canvas_hint')) {
+      try { localStorage.setItem('mn_canvas_hint', '1'); } catch {}
+      toast('有 ' + canvas.canvases.length + ' 张画布，点左上角「切换画布」就能换：' + canvas.canvases.map(c => c.name).join(' / '));
+    }
   }
   renderPresenceOnly();
   $('empty').style.display = canvas.nodes.length ? 'none' : 'block';

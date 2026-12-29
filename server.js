@@ -429,7 +429,7 @@ const server = http.createServer(async (req, res) => {
   try {
     // 静态页面
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/mcp-app.html')) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(mcpAppHtml(url.pathname === '/mcp-app.html' ? base : ''));
     }
     if (req.method === 'GET' && url.pathname === '/health') {

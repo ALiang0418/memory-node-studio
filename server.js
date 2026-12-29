@@ -58,7 +58,16 @@ function cleanMeta(meta) {
 }
 
 // ---------- 数据层：JSON + 写队列 + 原子落盘 + .bak ----------
-let db = { nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {} };
+let db = { canvases: [], nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {} };
+const MAIN_CANVAS_ID = 'main';
+function ensureCanvases() {
+  if (!Array.isArray(db.canvases) || !db.canvases.length) db.canvases = [{ id: MAIN_CANVAS_ID, name: '主画布', createdAt: now(), author: '系统' }];
+  if (!db.canvases.find(c => c.id === MAIN_CANVAS_ID)) db.canvases.unshift({ id: MAIN_CANVAS_ID, name: '主画布', createdAt: now(), author: '系统' });
+  for (const n of db.nodes) if (!n.canvasId) n.canvasId = MAIN_CANVAS_ID;
+  for (const e of db.edges) if (!e.canvasId) { const fn = db.nodes.find(n => n.id === e.from); e.canvasId = fn ? fn.canvasId : MAIN_CANVAS_ID; }
+  for (const m of db.messages) if (!m.canvasId) m.canvasId = MAIN_CANVAS_ID;
+}
+function resolveCanvasId(id) { ensureCanvases(); return db.canvases.find(c => c.id === id) ? id : MAIN_CANVAS_ID; }
 function loadDb() {
   try {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
@@ -94,14 +103,18 @@ loadDb();
 const uid = () => crypto.randomUUID();
 const now = () => Date.now();
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+ensureCanvases();
 function audit(actor, action, detail) {
   db.audit.push({ id: uid(), at: now(), actor, action, detail: String(detail || '').slice(0, 300) });
   if (db.audit.length > 1000) db.audit = db.audit.slice(-1000);
 }
-function publicCanvas() {
+function publicCanvas(canvasId) {
+  const cid = resolveCanvasId(canvasId);
   return {
-    nodes: db.nodes, edges: db.edges,
-    messages: db.messages.slice(-100),
+    canvasId: cid,
+    canvases: db.canvases.map(c => ({ id: c.id, name: c.name, createdAt: c.createdAt, nodes: db.nodes.filter(n => n.canvasId === c.id).length })),
+    nodes: db.nodes.filter(n => n.canvasId === cid), edges: db.edges.filter(e => e.canvasId === cid),
+    messages: db.messages.filter(m => m.canvasId === cid).slice(-100),
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, lastSeen: a.lastSeen, online: now() - a.lastSeen < 90000 })),
     online: presenceList(),
   };
@@ -114,7 +127,11 @@ function broadcast(event, data) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of sseClients.keys()) { try { res.write(payload); } catch { /* 已断开 */ } }
 }
-function broadcastCanvas() { broadcast('canvas', publicCanvas()); }
+function broadcastCanvas() {
+  for (const [res, client] of sseClients.entries()) {
+    try { res.write(`event: canvas\ndata: ${JSON.stringify(publicCanvas(client.canvasId))}\n\n`); } catch { /* 已断开 */ }
+  }
+}
 setInterval(() => broadcast('ping', { at: now(), online: presenceList() }), 25000).unref();
 
 // ---------- 鉴权：邀请码换短时令牌 + 限流 ----------
@@ -177,10 +194,10 @@ function addNode(actor, input) {
     title: String(input.title || '未命名节点').slice(0, 120),
     content: String(input.content || '').slice(0, 20000),
     url: input.url ? String(input.url).slice(0, 2000) : '',
-    x: Number.isFinite(input.x) ? input.x : 120 + (db.nodes.length % 5) * 240,
-    y: Number.isFinite(input.y) ? input.y : 120 + Math.floor(db.nodes.length / 5) * 200,
+    x: Number.isFinite(input.x) ? input.x : 120 + (db.nodes.filter(n => n.canvasId === resolveCanvasId(input.canvasId)).length % 5) * 240,
+    y: Number.isFinite(input.y) ? input.y : 120 + Math.floor(db.nodes.filter(n => n.canvasId === resolveCanvasId(input.canvasId)).length / 5) * 200,
     status: cleanStatus(input.status), meta: cleanMeta(input.meta),
-    author: actor, version: 1, createdAt: now(), updatedAt: now(),
+    author: actor, version: 1, createdAt: now(), updatedAt: now(), canvasId: resolveCanvasId(input.canvasId),
   };
   db.nodes.push(node);
   audit(actor, 'add_node', `${type}:${node.title}`);
@@ -188,19 +205,21 @@ function addNode(actor, input) {
   return node;
 }
 function connectNodes(actor, from, to, label) {
-  if (!db.nodes.find(n => n.id === from) || !db.nodes.find(n => n.id === to)) throw httpError(404, '节点不存在');
+  const fn = db.nodes.find(n => n.id === from), tn = db.nodes.find(n => n.id === to);
+  if (!fn || !tn) throw httpError(404, '节点不存在');
+  if (fn.canvasId !== tn.canvasId) throw httpError(400, '不能跨画布连线');
   if (from === to) throw httpError(400, '不能连自己');
   let edge = db.edges.find(e => e.from === from && e.to === to);
   if (!edge) {
-    edge = { id: uid(), from, to, label: String(label || ''), author: actor, createdAt: now() };
+    edge = { id: uid(), from, to, label: String(label || ''), author: actor, createdAt: now(), canvasId: fn.canvasId };
     db.edges.push(edge);
     audit(actor, 'connect_nodes', `${from}->${to}`);
     saveDb(); broadcastCanvas();
   }
   return edge;
 }
-function sendChat(actor, text) {
-  const msg = { id: uid(), author: actor, text: String(text || '').slice(0, 2000), at: now() };
+function sendChat(actor, text, canvasId) {
+  const msg = { id: uid(), author: actor, text: String(text || '').slice(0, 2000), at: now(), canvasId: resolveCanvasId(canvasId) };
   if (!msg.text.trim()) throw httpError(400, '消息为空');
   db.messages.push(msg);
   if (db.messages.length > 500) db.messages = db.messages.slice(-500);
@@ -254,16 +273,32 @@ function kickMember(actor, targetName) {
 }
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
+function createCanvas(actor, name) {
+  ensureCanvases();
+  const c = { id: uid(), name: String(name || '新画布').trim().slice(0, 60) || '新画布', createdAt: now(), author: actor };
+  db.canvases.push(c); audit(actor, 'create_canvas', c.name); saveDb(); broadcastCanvas();
+  return c;
+}
+function renameCanvas(actor, id, name) {
+  ensureCanvases();
+  const c = db.canvases.find(x => x.id === id);
+  if (!c) throw httpError(404, '画布不存在');
+  c.name = String(name || '').trim().slice(0, 60) || c.name;
+  audit(actor, 'rename_canvas', c.name); saveDb(); broadcastCanvas();
+  return c;
+}
 // ---------- MCP 工具定义 ----------
 const MCP_TOOLS = [
   { name: 'open_canvas', description: '打开回忆节点创作空间画布（在支持 MCP Apps 的宿主对话内嵌显示）', inputSchema: { type: 'object', properties: {} }, _meta: { ui: { resourceUri: 'ui://memory-node/canvas' } } },
   { name: 'register_agent', description: '登记 agent 并领取独立令牌', inputSchema: { type: 'object', properties: { name: { type: 'string' }, platform: { type: 'string', description: '如 WorkBuddy / ChatGPT / Muse / dsh' } }, required: ['name'] } },
-  { name: 'get_canvas', description: '读取画布全部节点、连线、聊天与在线状态', inputSchema: { type: 'object', properties: {} } },
-  { name: 'add_node', description: '往画布放一个节点并署名。type: idea/script/asset/storyboard/prompt/video/image/audio/note；status: draft/review/locked/approved/done/failed（默认 draft）；meta 可带 model/seconds/estCost/actualCost 记模型与花费；图片/视频/音频节点填 url 即可在画布播放（音频是独立音轨，连到对应分镜/视频节点）', inputSchema: { type: 'object', properties: { type: { type: 'string' }, title: { type: 'string' }, content: { type: 'string' }, url: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, status: { type: 'string', enum: NODE_STATUSES }, meta: { type: 'object', properties: { model: { type: 'string' }, seconds: { type: 'number' }, estCost: { type: 'number', description: '预估花费（元）' }, actualCost: { type: 'number', description: '实际花费（元）' } } } }, required: ['title'] } },
-  { name: 'create_from_prompt', description: '用一句话创作并自动放上画布（文字/想法/剧本/分镜/提示词）', inputSchema: { type: 'object', properties: { prompt: { type: 'string' }, type: { type: 'string' } }, required: ['prompt'] } },
+  { name: 'get_canvas', description: '读取指定画布全部节点、连线、聊天与在线状态（canvasId 不填默认主画布）', inputSchema: { type: 'object', properties: { canvasId: { type: 'string' } } } },
+  { name: 'add_node', description: '往画布放一个节点并署名。type: idea/script/asset/storyboard/prompt/video/image/audio/note；status: draft/review/locked/approved/done/failed（默认 draft）；meta 可带 model/seconds/estCost/actualCost 记模型与花费；图片/视频/音频节点填 url 即可在画布播放（音频是独立音轨，连到对应分镜/视频节点）', inputSchema: { type: 'object', properties: { canvasId: { type: 'string', description: '目标画布 id，不填默认主画布' }, type: { type: 'string' }, title: { type: 'string' }, content: { type: 'string' }, url: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, status: { type: 'string', enum: NODE_STATUSES }, meta: { type: 'object', properties: { model: { type: 'string' }, seconds: { type: 'number' }, estCost: { type: 'number', description: '预估花费（元）' }, actualCost: { type: 'number', description: '实际花费（元）' } } } }, required: ['title'] } },
+  { name: 'create_from_prompt', description: '用一句话创作并自动放上画布（文字/想法/剧本/分镜/提示词）', inputSchema: { type: 'object', properties: { prompt: { type: 'string' }, type: { type: 'string' }, canvasId: { type: 'string' } }, required: ['prompt'] } },
   { name: 'connect_nodes', description: '把两个节点连线', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' } }, required: ['from', 'to'] } },
-  { name: 'send_chat', description: '在左下角聊天栏发言', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+  { name: 'send_chat', description: '在左下角聊天栏发言', inputSchema: { type: 'object', properties: { text: { type: 'string' }, canvasId: { type: 'string' } }, required: ['text'] } },
   { name: 'heartbeat', description: 'agent 报到，刷新在线状态', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_canvases', description: '列出全部画布（多项目），每个画布节点/连线独立', inputSchema: { type: 'object', properties: {} } },
+  { name: 'create_canvas', description: '新建一个画布（新项目）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
   { name: 'kick_member', description: '移除成员/agent：作废其全部令牌并断开实时连接（不能移除自己）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
 ];
 function mcpAppHtml(base) {
@@ -297,11 +332,13 @@ async function handleMcp(actor, msg, base) {
         let result;
         if (name === 'open_canvas') result = { ok: true, message: '画布已在对话内打开', canvas: publicCanvas() };
         else if (name === 'register_agent') result = registerAgent(args.name, args.platform);
-        else if (name === 'get_canvas') result = publicCanvas();
+        else if (name === 'get_canvas') result = publicCanvas(args.canvasId);
+        else if (name === 'list_canvases') result = publicCanvas().canvases;
+        else if (name === 'create_canvas') result = createCanvas(actor.name, args.name);
         else if (name === 'add_node') result = addNode(actor.name, args);
-        else if (name === 'create_from_prompt') { const c = localCreate(args.prompt, args.type); result = addNode(actor.name, c); sendChat(actor.name, `生成好了「${result.title}」，已经自动放上画布`); }
+        else if (name === 'create_from_prompt') { const c = localCreate(args.prompt, args.type); result = addNode(actor.name, { ...c, canvasId: args.canvasId }); sendChat(actor.name, `生成好了「${result.title}」，已经自动放上画布`, result.canvasId); }
         else if (name === 'connect_nodes') result = connectNodes(actor.name, args.from, args.to, args.label);
-        else if (name === 'send_chat') result = sendChat(actor.name, args.text);
+        else if (name === 'send_chat') result = sendChat(actor.name, args.text, args.canvasId);
         else if (name === 'heartbeat') result = heartbeat(actor.name);
         else if (name === 'kick_member') result = kickMember(actor.name, args.name);
         else return fail(-32602, `未知工具 ${name}`);
@@ -318,7 +355,7 @@ async function handleMcp(actor, msg, base) {
 // ---------- 数据导出 / 导入（防免费档临时文件系统丢数据） ----------
 function exportData() {
   return {
-    app: 'memory-node-studio', formatVersion: 1, exportedAt: new Date().toISOString(),
+    app: 'memory-node-studio', formatVersion: 2, exportedAt: new Date().toISOString(), canvases: db.canvases,
     nodes: db.nodes, edges: db.edges, messages: db.messages, assets: db.assets || {},
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, createdAt: a.createdAt })),
     // 不导出 tokens / audit：令牌不进备份文件
@@ -333,15 +370,17 @@ function importData(actor, payload, mode) {
     url: n.url ? String(n.url).slice(0, 2000) : '',
     x: Number.isFinite(n.x) ? n.x : 120, y: Number.isFinite(n.y) ? n.y : 120,
     status: cleanStatus(n.status), meta: cleanMeta(n.meta),
-    author: String(n.author || actor).slice(0, 60), version: Number.isFinite(n.version) ? n.version : 1,
+    author: String(n.author || actor).slice(0, 60), version: Number.isFinite(n.version) ? n.version : 1, canvasId: String(n.canvasId || MAIN_CANVAS_ID),
     createdAt: Number.isFinite(n.createdAt) ? n.createdAt : now(), updatedAt: now(),
   });
   const nodes = data.nodes.slice(0, 5000).map(cleanNode);
   const ids = new Set(nodes.map(n => n.id));
   const edges = data.edges.filter(e => ids.has(e.from) && ids.has(e.to) && e.from !== e.to)
-    .map(e => ({ id: String(e.id || uid()), from: e.from, to: e.to, label: String(e.label || '').slice(0, 80), author: String(e.author || actor), createdAt: Number.isFinite(e.createdAt) ? e.createdAt : now() }));
-  const messages = Array.isArray(data.messages) ? data.messages.slice(-500).map(m => ({ id: String(m.id || uid()), author: String(m.author || actor).slice(0,60), text: String(m.text || '').slice(0,2000), at: Number.isFinite(m.at) ? m.at : now() })) : [];
+    .map(e => ({ id: String(e.id || uid()), from: e.from, to: e.to, label: String(e.label || '').slice(0, 80), author: String(e.author || actor), createdAt: Number.isFinite(e.createdAt) ? e.createdAt : now(), canvasId: String(e.canvasId || (nodes.find(n => n.id === e.from) || {}).canvasId || MAIN_CANVAS_ID) }));
+  const messages = Array.isArray(data.messages) ? data.messages.slice(-500).map(m => ({ id: String(m.id || uid()), author: String(m.author || actor).slice(0,60), text: String(m.text || '').slice(0,2000), at: Number.isFinite(m.at) ? m.at : now(), canvasId: String(m.canvasId || MAIN_CANVAS_ID) })) : [];
+  const importedCanvases = Array.isArray(data.canvases) ? data.canvases.filter(c => c && c.id).map(c => ({ id: String(c.id), name: String(c.name || '画布').slice(0, 60), createdAt: Number.isFinite(c.createdAt) ? c.createdAt : now(), author: String(c.author || actor).slice(0, 60) })) : null;
   if (mode === 'merge') {
+    if (importedCanvases) for (const c of importedCanvases) if (!db.canvases.find(x => x.id === c.id)) db.canvases.push(c);
     const have = new Set(db.nodes.map(n => n.id));
     const added = nodes.filter(n => !have.has(n.id));
     db.nodes.push(...added);
@@ -351,10 +390,17 @@ function importData(actor, payload, mode) {
     saveDb(); broadcastCanvas();
     return { ok: true, mode, addedNodes: added.length, totalNodes: db.nodes.length };
   }
-  db.nodes = nodes; db.edges = edges; if (messages.length) db.messages = messages; if (data.assets && typeof data.assets === 'object') db.assets = data.assets;
+  if (importedCanvases) { db.canvases = importedCanvases; db.nodes = nodes; db.edges = edges; if (messages.length) db.messages = messages; }
+  else { // 旧版单画布备份：只替换主画布，保留其他画布不丢
+    db.nodes = db.nodes.filter(n => n.canvasId !== MAIN_CANVAS_ID).concat(nodes.map(n => ({ ...n, canvasId: MAIN_CANVAS_ID })));
+    db.edges = db.edges.filter(e => e.canvasId !== MAIN_CANVAS_ID).concat(edges.map(e => ({ ...e, canvasId: MAIN_CANVAS_ID })));
+    if (messages.length) db.messages = db.messages.filter(m => m.canvasId !== MAIN_CANVAS_ID).concat(messages.map(m => ({ ...m, canvasId: MAIN_CANVAS_ID })));
+  }
+  ensureCanvases();
+  if (data.assets && typeof data.assets === 'object') db.assets = { ...(db.assets || {}), ...data.assets };
   audit(actor, 'import_replace', `${nodes.length} 节点`);
   saveDb(); broadcastCanvas();
-  return { ok: true, mode: 'replace', totalNodes: db.nodes.length, totalEdges: db.edges.length };
+  return { ok: true, mode: 'replace', totalNodes: db.nodes.length, totalEdges: db.edges.length, canvases: db.canvases.length };
 }
 
 // ---------- HTTP 服务 ----------
@@ -383,7 +429,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(mcpAppHtml(url.pathname === '/mcp-app.html' ? base : ''));
     }
     if (req.method === 'GET' && url.pathname === '/health') {
-      return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, online: presenceList(), mcpAppsSpec: MCP_APPS_SPEC });
+      ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), mcpAppsSpec: MCP_APPS_SPEC });
     }
     // 邀请码换短时令牌（限流）
     if (req.method === 'POST' && url.pathname === '/api/join') {
@@ -420,7 +466,11 @@ const server = http.createServer(async (req, res) => {
       if (!actor) return sendJson(res, 401, { error: '未鉴权：先用邀请码换令牌，或带 x-invite-code 头' });
       const body = ['POST', 'PATCH'].includes(req.method) ? await readBody(req) : {};
 
-      if (req.method === 'GET' && url.pathname === '/api/canvas') return sendJson(res, 200, publicCanvas());
+      if (req.method === 'GET' && url.pathname === '/api/canvas') return sendJson(res, 200, publicCanvas(url.searchParams.get('canvas')));
+      if (req.method === 'GET' && url.pathname === '/api/canvases') return sendJson(res, 200, { canvases: publicCanvas().canvases });
+      if (req.method === 'POST' && url.pathname === '/api/canvases') return sendJson(res, 201, createCanvas(actor.name, body.name));
+      const canvasMatch = url.pathname.match(/^\/api\/canvases\/([\w-]+)$/);
+      if (canvasMatch && req.method === 'PATCH') return sendJson(res, 200, renameCanvas(actor.name, canvasMatch[1], body.name));
       if (req.method === 'GET' && url.pathname === '/api/audit') return sendJson(res, 200, { audit: db.audit.slice(-200) });
       if (req.method === 'GET' && url.pathname === '/api/export') {
         audit(actor.name, 'export', `${db.nodes.length} 节点`); saveDb();
@@ -436,7 +486,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });
         sseClients.set(res, { name: actor.name });
-        res.write(`event: canvas\ndata: ${JSON.stringify(publicCanvas())}\n\n`);
+        sseClients.get(res).canvasId = resolveCanvasId(url.searchParams.get('canvas'));
+        res.write(`event: canvas\ndata: ${JSON.stringify(publicCanvas(sseClients.get(res).canvasId))}\n\n`);
         broadcast('presence', { online: presenceList() });
         req.on('close', () => { sseClients.delete(res); broadcast('presence', { online: presenceList() }); broadcastCanvas(); });
         return;
@@ -455,9 +506,9 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && url.pathname === '/api/nodes') return sendJson(res, 201, addNode(actor.name, body));
       if (req.method === 'POST' && url.pathname === '/api/create') {
         const c = localCreate(body.prompt, body.type);
-        const node = addNode(actor.name, { ...c, x: body.x, y: body.y });
+        const node = addNode(actor.name, { ...c, x: body.x, y: body.y, canvasId: body.canvasId });
         if (body.parentId && db.nodes.find(n => n.id === body.parentId)) connectNodes(actor.name, body.parentId, node.id, '接着做');
-        sendChat(actor.name, `生成好了「${node.title}」，已经自动放上画布`);
+        sendChat(actor.name, `生成好了「${node.title}」，已经自动放上画布`, node.canvasId);
         return sendJson(res, 201, node);
       }
       const nodeMatch = url.pathname.match(/^\/api\/nodes\/([\w-]+)$/);
@@ -494,7 +545,7 @@ const server = http.createServer(async (req, res) => {
         audit(actor.name, 'delete_edge', `${edge.from}->${edge.to}`); saveDb(); broadcastCanvas();
         return sendJson(res, 200, { ok: true });
       }
-      if (req.method === 'POST' && url.pathname === '/api/messages') return sendJson(res, 201, sendChat(actor.name, body.text));
+      if (req.method === 'POST' && url.pathname === '/api/messages') return sendJson(res, 201, sendChat(actor.name, body.text, body.canvasId));
       return sendJson(res, 404, { error: '未知接口' });
     }
     return sendJson(res, 404, { error: 'not found' });

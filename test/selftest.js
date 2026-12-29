@@ -65,6 +65,16 @@ async function main() {
     check('创作对话框生成分镜节点自动上画布', created.status === 201 && created.data.type === 'storyboard');
     const canvas1 = await req('/api/canvas', { headers: auth });
     check('生成节点已连线到父节点', canvas1.data.edges.some(e => e.from === n1.data.id && e.to === created.data.id));
+    const cv = await req('/api/canvases', { method: 'POST', headers: auth, body: JSON.stringify({ name: '开篇' }) });
+    check('新建画布', cv.status === 201 && !!cv.data.id && cv.data.name === '开篇');
+    const nCv = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'idea', title: '外星人', canvasId: cv.data.id }) });
+    const mainCv = await req('/api/canvas', { headers: auth });
+    const subCv = await req('/api/canvas?canvas=' + cv.data.id, { headers: auth });
+    check('多画布隔离：新画布节点不串主画布', nCv.data.canvasId === cv.data.id && subCv.data.nodes.length === 1 && !mainCv.data.nodes.some(n => n.id === nCv.data.id) && mainCv.data.canvases.length === 2);
+    const cross = await req('/api/edges', { method: 'POST', headers: auth, body: JSON.stringify({ from: n1.data.id, to: nCv.data.id }) });
+    check('跨画布连线被拒', cross.status === 400);
+    const ren = await req('/api/canvases/' + cv.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ name: '开篇·外星人' }) });
+    check('重命名画布', ren.status === 200 && ren.data.name === '开篇·外星人');
     const chat = await req('/api/messages', { method: 'POST', headers: auth, body: JSON.stringify({ text: '开张了' }) });
     check('聊天发送', chat.status === 201 && chat.data.author === 'ALiang');
     const stale = await req('/api/nodes/' + n1.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ title: '改名', version: 99 }) });
@@ -77,6 +87,7 @@ async function main() {
 
     console.log('[流水线状态 / meta / 预算]');
         check('顶栏整理：常用一行+工具菜单分组+流水线筛选第二层+面板关闭', html.includes('id="toolsBtn"') && html.includes('id="toolsMenu"') && html.includes('创作查看') && html.includes('导出与接入') && html.includes('id="subbar"') && html.includes('id="filterToggle"') && html.includes('panelClose') && html.includes('id="checkBtn"') && html.includes('id="undoBtn"') && html.includes('Apple HIG') && html.includes('backdrop-filter:blur(20px)') && html.includes('min-height:44px'));
+    check('极简模式+多画布：简洁/完整切换、画布切换器、新建/重命名、警告小红点', html.includes('body.simple') && html.includes('切换到完整模式') && html.includes('id="canvasSelect"') && html.includes('新建画布') && html.includes('重命名画布') && html.includes('warnDot') && html.includes('mn_mode') && html.includes('mn_canvas'));
     check('页面含流水线条与建流水线按钮', html.includes('id="pipeline"') && html.includes('建流水线') && html.includes('未锁资产') && html.includes('未点头'));
     check('页面含节点搜索/状态筛选/导出分镜表/一致性检查', html.includes('id="searchInput"') && html.includes('Ctrl+K') && html.includes('id="statusFilter"') && html.includes('导出分镜表') && html.includes('一致性检查') && html.includes('提示词四段式自查') && html.includes('没连已锁资产'));
     check('页面含主体库/分镜宫格/时间线/风格卡/引用显示', html.includes('主体库') && html.includes('分镜宫格') && html.includes('待重跑') && html.includes('id="timeline"') && html.includes('风格卡 · 写实克制') && html.includes('引用了谁'));
@@ -190,7 +201,7 @@ async function main() {
     const impMerge = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'merge', data: exp.data }) });
     check('导入 merge 不重复加节点', impMerge.status === 200 && impMerge.data.addedNodes === 0);
     const canvasAfter = await req('/api/canvas', { headers: auth });
-    check('导入后画布节点齐全', canvasAfter.data.nodes.length === exp.data.nodes.length);
+    check('导入后全部画布节点齐全', canvasAfter.data.canvases.reduce((a,c)=>a+c.nodes,0) === exp.data.nodes.length && exp.data.canvases.length >= 2);
     const shotAfter = canvasAfter.data.nodes.find(n => n.title === '镜07 分镜卡');
     check('导出导入保留 status/meta', !!shotAfter && shotAfter.status === 'approved' && shotAfter.meta.model === 'Seedance Mini' && shotAfter.meta.actualCost === 2.48);
     check('render.yaml 存在且含 free/healthCheck', (() => { try { const y = fs.readFileSync(path.join(__dirname, '..', 'render.yaml'), 'utf8'); return y.includes('plan: free') && y.includes('healthCheckPath: /health') && y.includes('sync: false'); } catch { return false; } })());

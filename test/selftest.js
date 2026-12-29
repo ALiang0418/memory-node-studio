@@ -227,6 +227,7 @@ async function main() {
     check('拖入图片自托管上传并可取回（/api/assets → /assets/:id 200）', up.status === 201 && !!up.data.url && assetGet && assetGet.status === 200);
     const badUp = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: 'data:text/plain;base64,aGk=' }) });
     check('非图片 dataUrl 上传被拒 400', badUp.status === 400);
+    check('页面含宫格单格放大预览/上一格下一格/回宫格（逐格审不用反复定位）', html.includes('data-preview') && html.includes('放大预览') && html.includes('id="lbPrev"') && html.includes('id="lbNext"') && html.includes('回宫格') && html.includes('lbStep'));
     check('页面含音频/独立音轨（拖入成节点、连镜头、合成别漏音轨）', html.includes('id="audioTrack"') && html.includes('独立音轨') && html.includes("audio:'音频'") && html.includes('音频未连分镜/视频'));
     const wavHead = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
     const upAudio = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: wavHead, name: '配音试听.wav' }) });

@@ -223,7 +223,9 @@
   #shotGrid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
   @media (max-width:720px){ #shotGrid { grid-template-columns:repeat(2, 1fr); } }
   .shotCell { border:1px solid #2a3570; border-radius:12px; padding:8px; background:#0d1330; }
-  .shotCell img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; display:block; margin-bottom:6px; }
+  .shotCell img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; display:block; margin-bottom:6px; cursor:zoom-in; }
+  .shotCell .t { cursor:zoom-in; } .shotCell:hover { border-color:var(--hairline); }
+  #lbNav { display:none; gap:6px; align-items:center; flex-wrap:wrap; margin-top:12px; } #lbNav.open { display:flex; } #lbCount { font-size:12px; color:var(--label-3); }
   .shotCell .t { font-size:12px; font-weight:700; line-height:1.4; word-break:break-all; }
   .shotCell .row { display:flex; gap:6px; margin-top:8px; }
   .shotCell button { padding:4px 9px; font-size:12px; }
@@ -522,6 +524,7 @@
       <div class="meta" id="lbMeta"></div>
       <div class="promptLabel">生成词 / 内容</div>
       <div id="lbPrompt"></div>
+      <div id="lbNav"><button id="lbPrev">← 上一格</button><span id="lbCount"></span><button id="lbNext">下一格 →</button><button id="lbBackGrid">回宫格</button><button id="lbLocate">定位到画布</button></div>
     </div>
   </div>
 </div>
@@ -545,7 +548,7 @@
   <div class="sub">点一张卡，高亮它连到的所有下游镜头；再点取消。版本号在节点详情里填（定稿版如 v2）；四件套按标题关键词粗查：主图/三视图/表情/设定说明，缺哪件先补哪件再生成。</div>
   <div id="subjectList"></div></div>
 <div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
-  <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
+  <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
 <div id="rerunPanel" class="panel" style="right:14px;top:106px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
   <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
@@ -989,9 +992,9 @@ function renderGrid() {
   const cells = canvas.nodes.filter(n => ['storyboard','image'].includes(n.type)).sort(byShot);
   $('shotGrid').innerHTML = cells.length ? cells.map(n => `
     <div class="shotCell">
-      ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
-      <div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
-      <div class="row"><button data-locate="${n.id}">定位</button>
+      ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async" data-preview="${n.id}" title="放大预览">` : ''}
+      <div class="t" data-preview="${n.id}" title="放大预览">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
+      <div class="row"><button data-preview="${n.id}">放大预览</button><button data-locate="${n.id}">定位</button>
       ${nodeStatus(n) === 'failed' ? `<button data-unfail="${n.id}">取消重跑</button>` : `<button data-fail="${n.id}">标废重跑</button>`}</div>
     </div>`).join('') : '<div class="sub">还没有分镜/图片节点。</div>';
   bindCellButtons($('shotGrid'));
@@ -1011,6 +1014,10 @@ async function setNodeStatus(id, status) {
   catch (e) { toast(e.message, true); }
 }
 function bindCellButtons(root) {
+  root.querySelectorAll('[data-preview]').forEach(el => { el.onclick = () => {
+    const ids = canvas.nodes.filter(n => ['storyboard','image'].includes(n.type)).sort(byShot).map(n => n.id);
+    openLightbox(el.dataset.preview, ids);
+  }; });
   root.querySelectorAll('[data-locate]').forEach(el => { el.onclick = () => { $('gridPanel').classList.remove('open'); $('rerunPanel').classList.remove('open'); locateNode(el.dataset.locate); }; });
   root.querySelectorAll('[data-fail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.fail, 'failed'); toast('已标废，进待重跑清单（没花钱）'); }; });
   root.querySelectorAll('[data-unfail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.unfail, 'draft'); }; });
@@ -1119,9 +1126,14 @@ function render() {
   renderChat();
   bindNodes();
 }
-function openLightbox(id) {
+let lbList = [], lbId = null;
+function openLightbox(id, list) {
   const n = canvas.nodes.find(x => x.id === id);
   if (!n) return;
+  lbId = id; if (Array.isArray(list) && list.length) lbList = list.filter(x => canvas.nodes.some(y => y.id === x));
+  const nav = $('lbNav'), idx = lbList.indexOf(id);
+  nav.classList.toggle('open', idx >= 0 && lbList.length > 1);
+  if (idx >= 0) { $('lbCount').textContent = `第 ${idx + 1} / ${lbList.length} 格`; $('lbPrev').disabled = idx === 0; $('lbNext').disabled = idx === lbList.length - 1; }
   $('lbTitle').textContent = n.title;
   $('lbMeta').textContent = `${LABELS[n.type] || n.type} · ${n.author} · v${n.version}`;
   const linked = canvas.edges
@@ -1135,10 +1147,20 @@ function openLightbox(id) {
     : n.url && n.type !== 'audio' ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:30px">这个节点没有图片/音频文件</div>';
   openPanelOnly('lightbox'); $('lightbox').classList.add('open');
 }
-function closeLightbox() { $('lightbox').classList.remove('open'); $('lbLeft').innerHTML = ''; }
+function closeLightbox() { $('lightbox').classList.remove('open'); $('lbLeft').innerHTML = ''; lbList = []; lbId = null; }
 $('lbClose').onclick = closeLightbox;
+function lbStep(d) { const i = lbList.indexOf(lbId); const j = i + d; if (i >= 0 && j >= 0 && j < lbList.length) openLightbox(lbList[j], lbList); }
+$('lbPrev').onclick = () => lbStep(-1);
+$('lbNext').onclick = () => lbStep(1);
+$('lbBackGrid').onclick = () => { closeLightbox(); openPanelOnly('gridPanel'); renderGrid(); };
+$('lbLocate').onclick = () => { const id = lbId; closeLightbox(); if (id) locateNode(id); };
 $('lightbox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'lightbox') closeLightbox(); });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeLightbox(); });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') closeLightbox();
+  if ($('lightbox').classList.contains('open') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) {
+    if (ev.key === 'ArrowLeft') lbStep(-1); if (ev.key === 'ArrowRight') lbStep(1);
+  }
+});
 function renderBatchBar() {
   multiIds = new Set([...multiIds].filter(id => canvas.nodes.some(n => n.id === id)));
   const bar = $('batchBar'); if (!bar) return;

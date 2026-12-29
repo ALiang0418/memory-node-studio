@@ -229,6 +229,7 @@
   .shotCell img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; display:block; margin-bottom:6px; cursor:zoom-in; }
   .shotCell .t { cursor:zoom-in; } .shotCell:hover { border-color:var(--hairline); }
   #lbNav { display:none; gap:6px; align-items:center; flex-wrap:wrap; margin-top:12px; } #lbNav.open { display:flex; } #lbCount { font-size:12px; color:var(--label-3); }
+  #lbFailToggle.armed { background:#4a1620; color:#ffb3b3; border-color:#c04a4a; font-weight:700; } #lbReviewHint { flex-basis:100%; font-size:12px; color:var(--label-3); line-height:1.5; }
   .shotCell .t { font-size:12px; font-weight:700; line-height:1.4; word-break:break-all; }
   .shotCell .row { display:flex; gap:6px; margin-top:8px; }
   .shotCell button { padding:4px 9px; font-size:12px; }
@@ -537,7 +538,7 @@
       <div class="meta" id="lbMeta"></div>
       <div class="promptLabel">生成词 / 内容</div>
       <div id="lbPrompt"></div>
-      <div id="lbNav"><button id="lbPrev">← 上一格</button><span id="lbCount"></span><button id="lbNext">下一格 →</button><button id="lbBackGrid">回宫格</button><button id="lbLocate">定位到画布</button></div>
+      <div id="lbNav"><button id="lbPrev">← 上一格</button><span id="lbCount"></span><button id="lbNext">下一格 →</button><button id="lbBackGrid">回宫格</button><button id="lbLocate">定位到画布</button><button id="lbFailToggle" title="只标这一格进待重跑清单，不真生成、不花钱；点两次确认防误触">标废重跑</button><span id="lbReviewHint">逐格审：只标问题这一格，其余合格镜头不动；标废点两次确认，防误触。</span></div>
     </div>
   </div>
 </div>
@@ -568,7 +569,7 @@
   <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
   <div id="templateList"></div></div>
 <div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
-  <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
+  <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；预览里也能标废/取消重跑（点两次确认防误触，只标问题这一格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
 <div id="rerunPanel" class="panel" style="right:14px;top:106px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
   <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
@@ -1034,9 +1035,13 @@ function renderRerun() {
   bindCellButtons($('rerunList'));
 }
 async function setNodeStatus(id, status) {
-  const n = canvas.nodes.find(x => x.id === id); if (!n) return;
-  try { await api('/api/nodes/' + id, { method: 'PATCH', body: JSON.stringify({ status, version: n.version }) }); }
-  catch (e) { toast(e.message, true); }
+  const n = canvas.nodes.find(x => x.id === id); if (!n) return false;
+  try {
+    const updated = await api('/api/nodes/' + id, { method: 'PATCH', body: JSON.stringify({ status, version: n.version }) });
+    if (updated && updated.id) Object.assign(n, updated); else { n.status = status; }
+    render(); if ($('gridPanel').classList.contains('open')) renderGrid(); renderRerun();
+    return true;
+  } catch (e) { toast(e.message, true); return false; }
 }
 function bindCellButtons(root) {
   root.querySelectorAll('[data-preview]').forEach(el => { el.onclick = () => {
@@ -1164,16 +1169,27 @@ function render() {
   if ($('libraryPanel').classList.contains('open')) renderLibrary();
   bindNodes();
 }
-let lbList = [], lbId = null;
+let lbList = [], lbId = null, lbFailArmed = null, lbFailTimer = null;
+function disarmLbFail() { lbFailArmed = null; clearTimeout(lbFailTimer); const b = $('lbFailToggle'); if (b) b.classList.remove('armed'); }
+function renderLbReview(n) {
+  const b = $('lbFailToggle'); if (!b || !n) return;
+  const failed = nodeStatus(n) === 'failed';
+  const lockedLike = ['locked','approved','done'].includes(nodeStatus(n));
+  b.textContent = lbFailArmed === n.id
+    ? (failed ? '再点一次确认取消重跑（回草稿）' : lockedLike ? '这是' + STATUS_LABELS[nodeStatus(n)] + '，再点一次确认标废' : '再点一次确认标废（只标这一格）')
+    : (failed ? '取消重跑' : '标废重跑');
+  b.classList.toggle('armed', lbFailArmed === n.id);
+  $('lbMeta').textContent = `${LABELS[n.type] || n.type} · ${STATUS_LABELS[nodeStatus(n)]} · ${n.author} · v${n.version}`;
+}
 function openLightbox(id, list) {
   const n = canvas.nodes.find(x => x.id === id);
   if (!n) return;
-  lbId = id; if (Array.isArray(list) && list.length) lbList = list.filter(x => canvas.nodes.some(y => y.id === x));
+  disarmLbFail(); lbId = id; if (Array.isArray(list) && list.length) lbList = list.filter(x => canvas.nodes.some(y => y.id === x));
   const nav = $('lbNav'), idx = lbList.indexOf(id);
   nav.classList.toggle('open', idx >= 0 && lbList.length > 1);
   if (idx >= 0) { $('lbCount').textContent = `第 ${idx + 1} / ${lbList.length} 格`; $('lbPrev').disabled = idx === 0; $('lbNext').disabled = idx === lbList.length - 1; }
   $('lbTitle').textContent = n.title;
-  $('lbMeta').textContent = `${LABELS[n.type] || n.type} · ${n.author} · v${n.version}`;
+  renderLbReview(n);
   const linked = canvas.edges
     .filter(e => e.from === id || e.to === id)
     .map(e => canvas.nodes.find(x => x.id === (e.from === id ? e.to : e.from)))
@@ -1185,13 +1201,27 @@ function openLightbox(id, list) {
     : n.url && n.type !== 'audio' ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:30px">这个节点没有图片/音频文件</div>';
   openPanelOnly('lightbox'); $('lightbox').classList.add('open');
 }
-function closeLightbox() { $('lightbox').classList.remove('open'); $('lbLeft').innerHTML = ''; lbList = []; lbId = null; }
+function closeLightbox() { disarmLbFail(); $('lightbox').classList.remove('open'); $('lbLeft').innerHTML = ''; lbList = []; lbId = null; }
 $('lbClose').onclick = closeLightbox;
 function lbStep(d) { const i = lbList.indexOf(lbId); const j = i + d; if (i >= 0 && j >= 0 && j < lbList.length) openLightbox(lbList[j], lbList); }
 $('lbPrev').onclick = () => lbStep(-1);
 $('lbNext').onclick = () => lbStep(1);
 $('lbBackGrid').onclick = () => { closeLightbox(); openPanelOnly('gridPanel'); renderGrid(); };
 $('lbLocate').onclick = () => { const id = lbId; closeLightbox(); if (id) locateNode(id); };
+$('lbFailToggle').onclick = async () => {
+  const n = canvas.nodes.find(x => x.id === lbId); if (!n) return;
+  if (lbFailArmed !== n.id) { // 第一下只武装确认，不改状态，防逐格审时误触
+    lbFailArmed = n.id; renderLbReview(n);
+    clearTimeout(lbFailTimer); lbFailTimer = setTimeout(() => { disarmLbFail(); const cur = canvas.nodes.find(x => x.id === lbId); if (cur) renderLbReview(cur); }, 3500);
+    return;
+  }
+  const target = nodeStatus(n) === 'failed' ? 'draft' : 'failed';
+  disarmLbFail();
+  if (await setNodeStatus(n.id, target)) {
+    const cur = canvas.nodes.find(x => x.id === lbId); if (cur) renderLbReview(cur);
+    toast(target === 'failed' ? '已标废这一格，进待重跑清单（没花钱，其余镜头不动）' : '已取消重跑，回到草稿');
+  }
+};
 $('lightbox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'lightbox') closeLightbox(); });
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') closeLightbox();

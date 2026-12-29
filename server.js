@@ -115,21 +115,25 @@ function publicCanvas(canvasId) {
     canvases: db.canvases.map(c => ({ id: c.id, name: c.name, createdAt: c.createdAt, nodes: db.nodes.filter(n => n.canvasId === c.id).length })),
     nodes: db.nodes.filter(n => n.canvasId === cid), edges: db.edges.filter(e => e.canvasId === cid),
     messages: db.messages.filter(m => m.canvasId === cid).slice(-100),
-    agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, lastSeen: a.lastSeen, online: now() - a.lastSeen < 90000 })),
+    agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, lastSeen: a.lastSeen, online: presenceList().includes(a.name), recent: now() - a.lastSeen < 90000 })),
     online: presenceList(),
   };
 }
 
 // ---------- 在线状态 + SSE 实时推送 ----------
 const sseClients = new Map(); // res -> {name}
-function presenceList() { return [...new Set([...sseClients.values()].map(c => c.name))]; }
+function presenceList() {
+  // 真在线只认还活着的 SSE 连接，写不进去/已结束的立刻清掉，不假装在线
+  for (const res of [...sseClients.keys()]) if (res.writableEnded || res.destroyed) sseClients.delete(res);
+  return [...new Set([...sseClients.values()].map(c => c.name))];
+}
 function broadcast(event, data) {
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of sseClients.keys()) { try { res.write(payload); } catch { /* 已断开 */ } }
+  for (const res of [...sseClients.keys()]) { try { if (!res.write(payload)) { /* 背压不算断开 */ } } catch { sseClients.delete(res); } }
 }
 function broadcastCanvas() {
-  for (const [res, client] of sseClients.entries()) {
-    try { res.write(`event: canvas\ndata: ${JSON.stringify(publicCanvas(client.canvasId))}\n\n`); } catch { /* 已断开 */ }
+  for (const [res, client] of [...sseClients.entries()]) {
+    try { res.write(`event: canvas\ndata: ${JSON.stringify(publicCanvas(client.canvasId))}\n\n`); } catch { sseClients.delete(res); }
   }
 }
 setInterval(() => broadcast('ping', { at: now(), online: presenceList() }), 25000).unref();

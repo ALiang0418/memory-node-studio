@@ -135,13 +135,6 @@
     font-size:17px; letter-spacing:.05em; pointer-events:none; text-align:center; padding:20px; }
   #dropHint.show { display:flex; }
   
-/* 顶栏整理：次要功能收进「工具」菜单，手机端筛选默认收起 */
-$('toolsBtn').onclick = (e) => { e.stopPropagation(); $('toolsMenu').classList.toggle('open'); };
-$('toolsMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('toolsMenu').classList.remove('open'); });
-document.addEventListener('click', (e) => { if (!e.target.closest('.toolsWrap')) $('toolsMenu').classList.remove('open'); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('toolsMenu').classList.remove('open'); $('filterBar').classList.remove('open'); } });
-$('filterToggle').onclick = () => $('filterBar').classList.toggle('open');
-document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.dataset.close).classList.remove('open'));
 
 /* 新手引导（学 LibTV 进画布弹引导下一步/知道了、TapNow 教程可跳过可重看，自有实现：只在本机记看过，不往画布塞教程节点） */
   #tour { position:fixed; left:50%; bottom:118px; transform:translateX(-50%); z-index:59; display:none;
@@ -371,6 +364,62 @@ document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.data
   body.simple .warnDot { display:inline-block; }
   #canvasSelect { max-width:170px; border-radius:99px; padding:7px 10px; font-size:13px; font-weight:600; }
   @media (max-width:860px){ #canvasSelect{ max-width:118px; } body.simple header h1{ max-width:84px; } }
+
+  /* 第三轮精修（ALiang 反馈）：滚动条细透明不挤页面 / 去边框套边框 / 字号五级阶梯 / 面板互斥 / 同操作只留一个入口 */
+  :root { --fs-display:28px; --fs-title:20px; --fs-headline:17px; --fs-body:15px; --fs-sub:13px; --fs-caption:12px;
+    --lh-tight:1.35; --lh-body:1.6; --fill:rgba(122,140,255,.10); --fill-2:rgba(122,140,255,.16); }
+  html, body { font-size:var(--fs-body); line-height:var(--lh-body); overflow:hidden; }
+  /* 1 滚动条：细、深色半透明、悬停才明显，不占布局（overlay 观感） */
+  * { scrollbar-width:thin; scrollbar-color:transparent transparent; }
+  *:hover { scrollbar-color:rgba(157,180,255,.35) transparent; }
+  ::-webkit-scrollbar { width:6px; height:6px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:transparent; border-radius:99px; }
+  *:hover::-webkit-scrollbar-thumb { background:rgba(157,180,255,.35); }
+  ::-webkit-scrollbar-thumb:hover { background:rgba(157,180,255,.55); }
+  #canvasWrap { overflow:hidden; }
+  .panel, #detail, #chatBody, #toolsMenu, #lbRight, #compareCard, #checkCard, .cmpBody { scrollbar-gutter:auto; overscroll-behavior:contain; }
+  /* 2 边框套边框：只留最外层发丝线，内层靠背景色差与间距分组 */
+  header { border-bottom:none; }
+  button, input, select, textarea { border:none; }
+  input, select, textarea { background:rgba(8,12,34,.45); }
+  #toolsMenu button, .stage { background:transparent; border:none; }
+  #toolsMenu button:hover { background:var(--fill-2); }
+  .subjectCard, .shotCell, .tlClip, .chkStep { border:none; background:var(--fill); }
+  .subjectCard:hover, .subjectCard.on, .tlClip:hover { background:var(--fill-2); }
+  .node .tag, .node .gate { border:none; }
+  .node .gate { background:rgba(255,179,139,.14); }
+  #chatForm { border-top:none; }
+  #chatHead { background:transparent; }
+  #pipeline, #filterBar { border:none; }
+  .stage.on { border:none; background:var(--fill-2); }
+  #budget { border-left:none; }
+  .avatar { border:none; }
+  .pinDot { border:none; }
+  #join .card, #lbCard, #compareCard, #checkCard { border:1px solid var(--hairline); }
+  .memberRow + .memberRow { border-top:1px solid var(--hairline); }
+  /* 4 字号五级阶梯（Apple 式）：大标题28/标题20/小标题17/正文15/辅助13/标注12，行高1.35-1.6 */
+  header h1 { font-size:var(--fs-headline); line-height:var(--lh-tight); }
+  .panel h3, #presencePanel h3, #lbRight h2, #join h2 { font-size:var(--fs-title); font-weight:650; line-height:var(--lh-tight); }
+  #empty h2 { font-size:var(--fs-display); line-height:var(--lh-tight); }
+  .node h3, #tour h3, .chkStep h4 { font-size:16px; font-weight:650; line-height:1.45; }
+  body, button, input, select, textarea, .node p, #chatBody, #lbPrompt, #tour p { font-size:var(--fs-body); }
+  .node p, #chatBody .m, #lbPrompt, #tour p, .chkItem { line-height:var(--lh-body); }
+  .panel .sub, #detail label, .subjectCard .d, .shotCell .t, .tlClip .t, .tlClip .d,
+  #online, .menuGroup, .node .by, .node .metaLine, #createHint, .memberRow .kind { font-size:var(--fs-sub); line-height:1.55; }
+  .node .tag, .badge, .stage .cnt, #searchCount, .verTag, .protectMark { font-size:var(--fs-caption); line-height:1.5; }
+  .menuGroup { letter-spacing:.04em; }
+  #toolsMenu button { font-size:var(--fs-body); }
+  /* 5/6 面板互斥与统一组件：关闭按钮同一组件，forceHide 由面板管理器控制 */
+  .forceHide { display:none !important; }
+  .panelClose { width:32px; height:32px; min-height:32px; padding:0; border-radius:50%; background:var(--fill);
+    color:var(--label-2); font-size:14px; line-height:1; display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; }
+  .panelClose:hover { background:var(--fill-2); color:var(--label); }
+  #lbClose { position:absolute; top:18px; right:22px; z-index:61; }
+  .emptyState { color:var(--label-2); font-size:var(--fs-sub); line-height:var(--lh-body); padding:16px 4px; text-align:center; }
+  body.simple #plusBtn, body.simple #searchBtn { display:block; }
+  #plusBtn, #searchBtn { min-width:40px; min-height:40px; border-radius:99px; font-size:17px; padding:6px 12px; }
+  @media (max-width:860px){ header h1{font-size:15px} .panel h3{font-size:var(--fs-headline)} }
 </style>
 </head>
 <body>
@@ -383,10 +432,6 @@ document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.data
   <span class="sp"></span>
   <button id="searchBtn" title="搜索节点">⌕</button><button id="plusBtn" title="放一个节点">＋</button><span id="searchBox"><input id="searchInput" placeholder="搜节点 Ctrl+K" title="搜标题/内容/作者，回车定位第一个，Esc 清除"><span id="searchCount"></span></span>
   <div class="primaryBar">
-    <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋<span class="btnText"> 建流水线</span></button>
-    <button id="checkBtn" title="开工三步自查：确认镜头→准备资产→合成提示词，逐项报缺，付费生成前先过这一关（只查不改、不花钱）">✓<span class="btnText"> 开工自查</span></button>
-    <button id="undoBtn" title="撤销自己上一步操作（Ctrl+Z）：改节点/拖动/建删节点/连线/批量标记都可撤，只撤自己的，不动朋友的改动" disabled>↩<span class="btnText"> 撤销</span></button>
-    <button id="redoBtn" title="重做刚撤销的操作（Ctrl+Shift+Z）" disabled>↪<span class="btnText"> 重做</span></button>
     <div class="toolsWrap">
       <button id="toolsBtn" title="创作查看、画布操作、导出与接入都在这里">工具 ▾</button>
       <div id="toolsMenu">
@@ -403,17 +448,16 @@ document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.data
           <button id="styleBtn" title="生成一张风格卡节点，连到分镜当约束">＋ 风格卡</button>
         </div>
         <div class="menuGroup">画布</div>
-        <button id="addNodeBtn">＋ 放节点</button>
         <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
         <div class="menuGroup">当前画布</div>
         <button id="newCanvasBtn" title="新建一个独立画布（新项目），旧画布完整保留">＋ 新建画布</button>
         <button id="renameCanvasBtn" title="给当前画布改名">重命名画布</button>
-        <button id="menuPipelineBtn">＋ 建流水线</button>
-        <button id="menuCheckBtn">✓ 开工自查</button>
-        <button id="menuUndoBtn">↩ 撤销</button>
-        <button id="menuRedoBtn">↪ 重做</button>
-        <button id="menuTourBtn">？ 新手引导</button>
+        <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋ 建流水线</button>
+        <button id="checkBtn" title="开工三步自查，只查不改、不花钱">✓ 开工自查</button>
+        <button id="undoBtn" title="撤销自己上一步操作（Ctrl+Z），只撤自己的，不动朋友的改动" disabled>↩ 撤销</button>
+        <button id="redoBtn" title="重做刚撤销的操作（Ctrl+Shift+Z）" disabled>↪ 重做</button>
+        <button id="tourBtn" title="新手引导，可跳过、可重看">？ 新手引导</button>
         <button id="chatBtn" title="显示/收起聊天栏">聊天栏</button>
         <button id="createToggleBtn" title="显示/收起创作对话框">创作对话框</button>
         <button id="modeBtn" title="简洁模式默认只剩画布；完整模式恢复流水线条等全部界面">切换到完整模式</button>
@@ -425,7 +469,6 @@ document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.data
         <button id="apiBtn">API 接入</button>
       </div>
     </div>
-    <button id="tourBtn" title="新手引导：5 步看懂画布怎么用，可跳过、可重看，不花钱不改画布">？<span class="btnText">新手引导</span></button>
   </div>
 </header>
 
@@ -454,13 +497,13 @@ document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.data
 <div id="tour" role="dialog" aria-label="新手引导"><h3 id="tourTitle"></h3><p id="tourBody"></p>
   <div class="tourFoot"><span class="tourDots" id="tourDots"></span>
   <button id="tourSkip">跳过</button><button id="tourPrev">上一步</button><button id="tourNext">下一步</button></div></div>
-<div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
+<div id="presencePanel"><div class="panelHead"><h3>在线成员</h3><button class="panelClose" data-close="presencePanel" title="关闭" aria-label="关闭">✕</button></div><div id="memberList"></div></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
 <div id="canvasWrap"><div id="world"><svg id="edges"></svg><div id="nodes"></div><svg id="edgeLabels"></svg></div></div>
 
 <div id="lightbox">
-  <button id="lbClose" title="关闭（Esc）">✕</button>
+  <button id="lbClose" class="panelClose" title="关闭（Esc）" aria-label="关闭">✕</button>
   <div id="lbCard">
     <div id="lbLeft"></div>
     <div id="lbRight">
@@ -474,27 +517,27 @@ document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.data
 
 
 <div id="compareBox"><div id="compareCard">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">版本对比 · 选定稿版，旧版归档别混用</h3><button id="cmpClose">关闭 Esc</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">版本对比 · 选定稿版，旧版归档别混用</h3><button id="cmpClose" class="panelClose" title="关闭（Esc）" aria-label="关闭">✕</button></div>
   <div id="cmpDiff" style="font-size:12px;color:#ffd479;line-height:1.7;margin:8px 0"></div>
   <div id="compareCols"></div>
   <div style="font-size:12px;color:#93a0d8;margin-top:10px">学 LibTV 角色卡锁版：定稿版编版本号（如 v2），后面只调定稿卡、不重新描述长相；换装/换发型就升版本号，旧版留着归档。对比只看不改，不花钱。</div>
 </div></div>
 
 <div id="checkBox"><div id="checkCard">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">开工三步自查 · 付费生成前先过这一关</h3><button id="chkClose">关闭 Esc</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">开工三步自查 · 付费生成前先过这一关</h3><button id="chkClose" class="panelClose" title="关闭（Esc）" aria-label="关闭">✕</button></div>
   <div id="chkVerdict" style="font-size:13px;color:#ffd479;line-height:1.7;margin:8px 0"></div>
   <div id="chkBody"></div>
   <div style="font-size:12px;color:#93a0d8;margin-top:10px">学 LibTV 脚本节点三步检查（确认镜头→准备资产→合成提示词），自有实现：按连线、状态和内容关键词粗查，只报缺不自动改、不生成、不花钱。粗查全过也不等于能批量——先探针一镜、逐秒挑毛病、ALiang 点头再付费。点条目里的节点名可定位。</div>
 </div></div>
 
-<div id="subjectPanel" class="panel"><div class="panelHead"><h3>主体库 · 资产角色卡</h3><button class="panelClose" data-close="subjectPanel">关闭</button></div>
+<div id="subjectPanel" class="panel"><div class="panelHead"><h3>主体库 · 资产角色卡</h3><button class="panelClose" data-close="subjectPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">点一张卡，高亮它连到的所有下游镜头；再点取消。版本号在节点详情里填（定稿版如 v2）；四件套按标题关键词粗查：主图/三视图/表情/设定说明，缺哪件先补哪件再生成。</div>
   <div id="subjectList"></div></div>
-<div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel">关闭</button></div>
+<div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
 <div id="rerunPanel" class="panel" style="right:14px;top:106px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
-  <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel">关闭</button></div><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
+  <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
   <div id="rerunList"></div></div>
 <div id="timeline"><div class="head"><span>时间线</span><b id="tlTotal"></b><span style="color:#7f8cd6">拖片段左右调序（手机点 ◀ ▶），顺序会保存；没排过的按镜号</span></div>
   <div id="timelineTrack"></div><div id="audioTrack" title="独立音轨：配音/音乐/音效单独成节点，连到对应分镜/视频，合成时分开查播放与音轨"></div></div>
@@ -528,12 +571,12 @@ document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.data
     <button id="dMarkStale" title="把全部下游打红标记待重审（不改状态、不动已锁/已点头，只提醒别混用旧结果）">标下游待重审</button>
     <button id="dConnect">连线到…</button>
     <button id="dDelete">删除</button>
-    <button id="dClose">关闭</button>
+    <button id="dClose" class="panelClose" title="关闭" aria-label="关闭">✕</button>
   </div>
 </div>
 
 <div id="chat">
-  <div id="chatHead"><span>聊天栏</span><span id="chatToggle">收起</span></div>
+  <div id="chatHead"><span>聊天栏</span></div>
   <div id="chatBody"></div>
   <form id="chatForm"><input id="chatInput" placeholder="和朋友、agent 说句话…" autocomplete="off"><button>发送</button></form>
 </div>
@@ -721,16 +764,20 @@ function avatarHtml(name, isAgent) {
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
 
 function renderPresence() {
-  const onlineAgents = canvas.agents.filter(a => a.online);
-  const rows = [
-    ...canvas.online.map(n => ({ name: n, kind: '成员', agent: false })),
-    ...onlineAgents.filter(a => !canvas.online.includes(a.name)).map(a => ({ name: a.name, kind: 'agent' + (a.platform ? ' · ' + a.platform : ''), agent: true })),
-  ];
-  $('memberList').innerHTML = rows.length ? rows.map(m => `
+  // 真在线 = 当前 SSE 连接的成员；agent 心跳只算最近活跃，单独列、不计入在线人数
+  const rows = canvas.online.map(n => ({ name: n, kind: '成员 · 在线', agent: false }));
+  const recentAgents = (canvas.agents || []).filter(a => a.recent && !canvas.online.includes(a.name));
+  $('memberList').innerHTML =
+    (rows.length ? rows.map(m => `
     <div class="memberRow">${avatarHtml(m.name, m.agent)}
       <span class="who">${esc(m.name)}${m.name === myName ? '（你）' : ''} <span class="kind">${esc(m.kind)}</span></span>
       ${m.name === myName ? '' : `<button class="kickBtn" data-kick="${esc(m.name)}">移除</button>`}
-    </div>`).join('') : '<div class="memberRow">暂时只有你</div>';
+    </div>`).join('') : '<div class="emptyState">现在没人连着</div>') +
+    (recentAgents.length ? `<div class="menuGroup">最近活跃的 agent（不算在线）</div>` + recentAgents.map(a => `
+    <div class="memberRow">${avatarHtml(a.name, true)}
+      <span class="who">${esc(a.name)} <span class="kind">agent${a.platform ? ' · ' + esc(a.platform) : ''} · 最近活跃</span></span>
+      <button class="kickBtn" data-kick="${esc(a.name)}">移除</button>
+    </div>`).join('') : '');
   document.querySelectorAll('[data-kick]').forEach(btn => {
     btn.onclick = async () => {
       const name = btn.dataset.kick;
@@ -746,7 +793,9 @@ function renderPresence() {
 }
 $('presenceBtn').onclick = () => {
   const p = $('presencePanel');
-  p.style.display = p.style.display === 'block' ? 'none' : 'block';
+  const willOpen = p.style.display !== 'block';
+  if (willOpen) openPanelOnly('presencePanel');
+  p.style.display = willOpen ? 'block' : 'none';
   renderPresence();
 };
 
@@ -784,12 +833,10 @@ function renderChat() {
   if (atBottom) body.scrollTop = body.scrollHeight;
 }
 function renderPresenceOnly() {
-  const onlineAgents = canvas.agents.filter(a => a.online);
   renderPresence();
-  $('avatars').innerHTML = canvas.online.map(n => avatarHtml(n, false)).join('') + onlineAgents.map(a => avatarHtml(a.name, true)).join('');
-  $('online').textContent = canvas.online.length || onlineAgents.length
-    ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
-    : '暂时只有你';
+  const names = [...new Set(canvas.online)];
+  $('avatars').innerHTML = names.map(n => avatarHtml(n, false)).join('');
+  $('online').textContent = names.length <= 1 ? '只有你在线' : `在线 ${names.length} 人`;
 }
 function fitAll() {
   if (!canvas.nodes.length) { pan = { x: 0, y: 0 }; zoom = 1; applyView(); return; }
@@ -944,7 +991,7 @@ function renderRerun() {
     <div class="subjectCard"><div><div class="t">${esc(n.title)}<span class="badge badge-failed">废片</span></div>
     <div class="d">${LABELS[n.type] || n.type}${metaLine(n) ? ' · ' + esc(metaLine(n)) : ''}</div>
     <div class="row" style="display:flex;gap:6px;margin-top:6px"><button data-locate="${n.id}">定位</button><button data-unfail="${n.id}">取消重跑</button></div></div></div>`).join('')
-    : '<div class="sub">清单是空的，没有废片，好事。</div>';
+    : '<div class="emptyState">清单是空的，没有废片，好事。</div>';
   bindCellButtons($('rerunList'));
 }
 async function setNodeStatus(id, status) {
@@ -957,7 +1004,23 @@ function bindCellButtons(root) {
   root.querySelectorAll('[data-fail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.fail, 'failed'); toast('已标废，进待重跑清单（没花钱）'); }; });
   root.querySelectorAll('[data-unfail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.unfail, 'draft'); }; });
 }
+
+/* 面板互斥：同一时间只开一个悬浮层，打开新的自动关旧的，不叠压 */
+const PANEL_IDS = ['toolsMenu','subjectPanel','gridPanel','rerunPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
+function closeAllPanels(exceptId) {
+  for (const id of PANEL_IDS) {
+    if (id === exceptId) continue;
+    const el = $(id); if (!el) continue;
+    el.classList.remove('open','showSimple');
+    if (['detail','presencePanel','quickAdd'].includes(id)) el.style.display = 'none';
+    if (['chat','createBar','timeline'].includes(id)) el.classList.add('forceHide');
+    if (id === 'timeline') el.classList.add('tlHidden');
+  }
+  document.querySelectorAll('.tourHi').forEach(el => el.classList.remove('tourHi'));
+}
+function openPanelOnly(id) { closeAllPanels(id); const el = $(id); if (el) el.classList.remove('forceHide'); }
 function togglePanel(id, renderFn) {
+  const willOpen = !$(id).classList.contains('open'); if (willOpen) openPanelOnly(id);
   for (const pid of ['subjectPanel','gridPanel','rerunPanel']) if (pid !== id) $(pid).classList.remove('open');
   const el = $(id); el.classList.toggle('open');
   if (el.classList.contains('open') && renderFn) renderFn();
@@ -1020,12 +1083,7 @@ function render() {
     if (sel.innerHTML !== html) sel.innerHTML = html;
     sel.value = currentCanvasId;
   }
-  const onlineAgents = canvas.agents.filter(a => a.online);
-  renderPresence();
-  $('avatars').innerHTML = canvas.online.map(n => avatarHtml(n, false)).join('') + onlineAgents.map(a => avatarHtml(a.name, true)).join('');
-  $('online').textContent = canvas.online.length || onlineAgents.length
-    ? `在线 ${canvas.online.length} 人` + (onlineAgents.length ? ` · agent ${onlineAgents.length}` : '')
-    : '暂时只有你';
+  renderPresenceOnly();
   $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
   renderPipeline(); renderTimeline(); $('rerunBtn').textContent = '待重跑 ' + canvas.nodes.filter(n => nodeStatus(n) === 'failed').length;
   $('searchCount').textContent = (searchQuery || statusFilter || pinFilter) ? canvas.nodes.filter(nodeMatches).length + '/' + canvas.nodes.length : '';
@@ -1064,7 +1122,7 @@ function openLightbox(id) {
     ? `<video src="${esc(n.url)}" controls autoplay playsinline></video>`
     : n.type === 'audio' && n.url ? `<div style="padding:30px 10px"><div style="font-size:40px;text-align:center">♪</div><audio src="${esc(n.url)}" controls autoplay></audio><div style="color:#93a0d8;font-size:12px;margin-top:8px">独立音轨：先试听核时长和台词，再确认已连到对应分镜/视频，合成时分开查播放与音轨。</div></div>`
     : n.url && n.type !== 'audio' ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:30px">这个节点没有图片/音频文件</div>';
-  $('lightbox').classList.add('open');
+  openPanelOnly('lightbox'); $('lightbox').classList.add('open');
 }
 function closeLightbox() { $('lightbox').classList.remove('open'); $('lbLeft').innerHTML = ''; }
 $('lbClose').onclick = closeLightbox;
@@ -1090,7 +1148,7 @@ function openCompare() {
     <h4>${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.assetVersion ? `<span class="verTag">定稿版 ${esc(n.meta.assetVersion)}</span>` : ''}</h4>
     <div style="font-size:12px;color:#93a0d8">${LABELS[n.type] || n.type} · ${esc(n.author)} · 被 ${[...downstreamIds(n.id)].filter(id => id !== n.id).length} 个下游引用${metaLine(n) ? ' · ' + esc(metaLine(n)) : ''}</div>
     <div class="cmpBody">${esc(n.content || '（没写内容）')}</div></div>`).join('');
-  $('compareBox').classList.add('open');
+  openPanelOnly('compareBox'); $('compareBox').classList.add('open');
 }
 function closeCompare() { $('compareBox').classList.remove('open'); }
 async function batchApply(makeBody, label) {
@@ -1130,7 +1188,7 @@ function bindNodes() {
 function openDetail() {
   const n = canvas.nodes.find(x => x.id === selectedId);
   if (!n) { $('detail').style.display = 'none'; return; }
-  $('detail').style.display = 'block';
+  openPanelOnly('detail'); $('detail').style.display = 'block';
   $('dTitle').value = n.title; $('dContent').value = n.content; $('dUrl').value = n.url || '';
   $('dStatus').value = nodeStatus(n);
   const m = n.meta || {};
@@ -1390,7 +1448,9 @@ $('subjectBtn').onclick = () => togglePanel('subjectPanel', renderSubjects);
 $('gridBtn').onclick = () => togglePanel('gridPanel', renderGrid);
 $('rerunBtn').onclick = () => togglePanel('rerunPanel', renderRerun);
 $('timelineBtn').onclick = () => {
-  const t = $('timeline'); t.style.display = '';
+  const t = $('timeline'); t.style.display = ''; t.classList.remove('forceHide');
+  if (!t.classList.contains('open') && t.classList.contains('tlHidden')) openPanelOnly('timeline');
+  else if (document.body.classList.contains('simple') && !t.classList.contains('open')) openPanelOnly('timeline');
   if (document.body.classList.contains('simple') || innerWidth <= 860) t.classList.toggle('open');
   else t.classList.toggle('tlHidden');
 };
@@ -1552,7 +1612,7 @@ function openCheck() {
     <div class="chkItem" style="color:#93a0d8">${s.hint}</div>
     ${s.items.map(it => `<div class="chkItem">· ${it.id ? `<a data-chk="${it.id}">${esc(it.text)}</a>` : esc(it.text)}</div>`).join('')}</div>`).join('');
   $('chkBody').querySelectorAll('[data-chk]').forEach(a => { a.onclick = () => { $('checkBox').classList.remove('open'); locateNode(a.dataset.chk); }; });
-  $('checkBox').classList.add('open');
+  openPanelOnly('checkBox'); $('checkBox').classList.add('open');
 }
 $('checkBtn').onclick = openCheck;
 $('chkClose').onclick = () => $('checkBox').classList.remove('open');
@@ -1609,7 +1669,7 @@ $('shotTableBtn').onclick = () => {
   a.click(); URL.revokeObjectURL(a.href);
   toast('分镜/预算表已导出，含一致性检查与待重跑清单');
 };
-$('addNodeBtn').onclick = async () => {
+$('plusBtn').onclick = async () => {
   const title = prompt('节点标题'); if (!title) return;
   await api('/api/nodes', { method: 'POST', body: JSON.stringify({ type: 'note', title, content: '', x: (160 - pan.x) / zoom, y: (140 - pan.y) / zoom }) });
 };
@@ -1649,9 +1709,6 @@ $('chatForm').onsubmit = async (ev) => {
   $('chatInput').value = '';
   try { await api('/api/messages', { method: 'POST', body: JSON.stringify({ text }) }); } catch (e) { toast(e.message, true); }
 };
-let chatOpen = true;
-if (window.innerWidth <= 860) { chatOpen = false; $('chatBody').style.display = 'none'; $('chatForm').style.display = 'none'; $('chatToggle').textContent = '展开'; }
-$('chatHead').onclick = () => { chatOpen = !chatOpen; $('chatBody').style.display = chatOpen ? '' : 'none'; $('chatForm').style.display = chatOpen ? '' : 'none'; $('chatToggle').textContent = chatOpen ? '收起' : '展开'; };
 
 async function doCreate() {
   const promptText = $('createInput').value.trim(); if (!promptText) return;
@@ -1666,13 +1723,6 @@ $('createBtn').onclick = doCreate;
 $('createInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doCreate(); });
 
 
-/* 顶栏整理：次要功能收进「工具」菜单，手机端筛选默认收起 */
-$('toolsBtn').onclick = (e) => { e.stopPropagation(); $('toolsMenu').classList.toggle('open'); };
-$('toolsMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('toolsMenu').classList.remove('open'); });
-document.addEventListener('click', (e) => { if (!e.target.closest('.toolsWrap')) $('toolsMenu').classList.remove('open'); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('toolsMenu').classList.remove('open'); $('filterBar').classList.remove('open'); } });
-$('filterToggle').onclick = () => $('filterBar').classList.toggle('open');
-document.querySelectorAll('.panelClose').forEach(b => b.onclick = () => $(b.dataset.close).classList.remove('open'));
 
 /* 新手引导（学 LibTV 进画布弹引导、TapNow 教程可跳过可重看）：5 步讲清分区/放节点/锁资产/查找/付费闸门。
    只在本机 localStorage 记看过，不建教程节点污染画布；顶栏「？新手引导」随时重看。 */
@@ -1681,7 +1731,7 @@ const TOUR_STEPS = [
   { hi:'toolsBtn', title:'2/5 放东西上画布，三种办法', body:'双击画布空白处选类型放节点（顶栏「工具」里也有放节点）；把图片、配音/音乐音频或 .txt/.md 文件直接拖进来、截图后 Ctrl+V 也能成节点（都是草稿，审过再锁）；也可以在下面对话框说一句、或让自己的 agent 经 API 放上来。点节点看详情，双击看大图和生成词。' },
   { hi:'toolsBtn', title:'3/5 先锁资产，再谈生成', body:'人物定妆、场景、道具先在顶栏「工具 → 主体库」里锁死并编版本号（如 v2），分镜连上已锁资产再写提示词。节点状态：草稿 → 待审 → 已锁/已点头 → 完成，废片标出来待重跑。没连已锁资产的视频卡会亮黄色警告，别硬生成。' },
   { hi:'searchBox', title:'4/5 找节点和改错', body:'Ctrl+K 搜标题/内容，回车跳到第一个；还能按状态、颜色标记筛选。右下小地图点哪跳哪，F 看全图。改错了 Ctrl+Z 撤销（只撤你自己这台电脑的操作，不动朋友的）。Shift+点或 Shift+拖空白可多选批量打标记。' },
-  { hi:'checkBtn', title:'5/5 花钱之前，先过自查', body:'付费生成前点「开工自查」：确认镜头 → 准备资产 → 合成提示词，逐项报缺，只查不改、不花钱。补完再点「导出分镜表」看预算合计。记住：没点头不生成，先小样探针、过关才批量。左下角能和朋友聊天，东西会实时同步。' },
+  { hi:'toolsBtn', title:'5/5 花钱之前，先过自查', body:'付费生成前点「工具 → 开工自查」：确认镜头 → 准备资产 → 合成提示词，逐项报缺，只查不改、不花钱。补完再点「导出分镜表」看预算合计。记住：没点头不生成，先小样探针、过关才批量。左下角能和朋友聊天，东西会实时同步。' },
 ];
 let tourIdx = 0;
 function renderTour() {
@@ -1693,7 +1743,7 @@ function renderTour() {
   document.querySelectorAll('.tourHi').forEach(el => el.classList.remove('tourHi'));
   const target = $(st.hi); if (target) target.classList.add('tourHi');
 }
-function openTour() { tourIdx = 0; $('tour').classList.add('open'); renderTour(); }
+function openTour() { tourIdx = 0; openPanelOnly('tour'); $('tour').classList.add('open'); renderTour(); }
 function closeTour(mark = true) { $('tour').classList.remove('open');
   document.querySelectorAll('.tourHi').forEach(el => el.classList.remove('tourHi'));
   if (mark) try { localStorage.setItem('mn_tour_done', '1'); } catch {} }
@@ -1779,14 +1829,9 @@ function applyMode() {
 applyMode();
 $('modeBtn').onclick = () => { simpleMode = !simpleMode; applyMode(); toast(simpleMode ? '简洁模式：默认只剩画布，功能在菜单里' : '完整模式：流水线条等全部显示'); };
 $('searchBtn').onclick = () => { document.body.classList.toggle('searchOpen'); if (document.body.classList.contains('searchOpen')) $('searchInput').focus(); };
-$('plusBtn').onclick = () => $('addNodeBtn').click();
-$('menuPipelineBtn').onclick = () => $('pipelineBtn').click();
-$('menuCheckBtn').onclick = () => $('checkBtn').click();
-$('menuUndoBtn').onclick = () => $('undoBtn').click();
-$('menuRedoBtn').onclick = () => $('redoBtn').click();
-$('menuTourBtn').onclick = () => $('tourBtn').click();
-$('chatBtn').onclick = () => $('chat').classList.toggle('showSimple');
-$('createToggleBtn').onclick = () => $('createBar').classList.toggle('showSimple');
+
+$('chatBtn').onclick = () => { const el = $('chat'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('chat'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };
+$('createToggleBtn').onclick = () => { const el = $('createBar'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('createBar'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };
 async function switchCanvas(id) {
   currentCanvasId = id;
   try { localStorage.setItem('mn_canvas', id); } catch {}

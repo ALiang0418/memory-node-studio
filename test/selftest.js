@@ -237,13 +237,33 @@ async function main() {
     const audioNode = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'audio', title: '镜01 配音', content: '用途：配音\n台词/字幕：你好', url: upAudio.data.url, status: 'draft' }) });
     check('音频节点类型不被降级成笔记', audioNode.status === 201 && audioNode.data.type === 'audio');
 
+    console.log('[素材库跨画布复用]');
+    check('页面含素材库（存入/放到当前画布/L 快捷键，草稿起步不继承已锁）', html.includes('id="libraryPanel"') && html.includes('素材库 · 跨画布复用') && html.includes('id="dLibrary"') && html.includes('id="batchLibrary"') && html.includes('renderLibrary') && html.includes('放到当前画布') && html.includes("ev.key.toLowerCase() !== 'l'"));
+    const libSave = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: shot.data.id }) });
+    check('存入素材库（快照带来源画布，实际花费清零）', libSave.status === 201 && libSave.data.title === '镜07 分镜卡' && libSave.data.sourceCanvasName === '主画布' && libSave.data.meta.actualCost === null && libSave.data.meta.model === 'Seedance Mini', JSON.stringify(libSave.data));
+    const libDup = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: shot.data.id }) });
+    check('相同快照不重复存', libDup.status === 201 && libDup.data.existed === true && libDup.data.id === libSave.data.id);
+    const libList = await req('/api/library', { headers: auth });
+    check('素材库列表只有一份', libList.status === 200 && libList.data.library.length === 1);
+    const libApply = await req('/api/library/' + libSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id, x: 10, y: 20 }) });
+    check('素材放到别的画布：草稿起步不继承已点头/实际花费', libApply.status === 201 && libApply.data.canvasId === cv.data.id && libApply.data.status === 'draft' && libApply.data.meta.actualCost === null && libApply.data.meta.model === 'Seedance Mini', JSON.stringify(libApply.data));
+    const expLib = await req('/api/export', { headers: auth });
+    check('导出备份含素材库', expLib.status === 200 && Array.isArray(expLib.data.library) && expLib.data.library.length === 1 && expLib.data.formatVersion === 3);
+    const oldBackup = { ...expLib.data }; delete oldBackup.library;
+    const impOld = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldBackup }) });
+    const libAfterOld = await req('/api/library', { headers: auth });
+    check('旧备份（无素材库字段）导入不误删素材库', impOld.status === 200 && libAfterOld.data.library.length === 1);
+    const libDel = await req('/api/library/' + libSave.data.id, { method: 'DELETE', headers: auth });
+    const libApplyGone = await req('/api/library/' + libSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id }) });
+    check('移出素材库后取用 404（画布节点不动）', libDel.status === 200 && libApplyGone.status === 404);
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     check('MCP initialize 固定协议版本', init.result && init.result.protocolVersion === '2025-06-18');
     const tools = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = tools.result.tools.map(t => t.name);
-    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member'].every(n => names.includes(n)), names.join(','));
+    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library'].every(n => names.includes(n)), names.join(','));
     const openTool = tools.result.tools.find(t => t.name === 'open_canvas');
     check('open_canvas 带 MCP Apps ui 资源', openTool._meta.ui.resourceUri === 'ui://memory-node/canvas');
     const res = await mcp({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://memory-node/canvas' } });

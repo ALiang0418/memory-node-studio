@@ -213,7 +213,10 @@
   .panel.open { display:block; }
   .panel h3 { margin:0 0 4px; font-size:15px; }
   .panel .sub { font-size:12px; color:#7f8cd6; margin-bottom:10px; line-height:1.5; }
-  #subjectPanel { right:14px; top:106px; width:320px; max-width:calc(100vw - 28px); max-height:70vh; overflow-y:auto; }
+  #subjectPanel, #libraryPanel { right:14px; top:106px; width:340px; max-width:calc(100vw - 28px); max-height:70vh; overflow-y:auto; }
+  #librarySearch { width:100%; margin-bottom:10px; }
+  .libActions { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
+  .libActions button { min-height:36px; }
   .subjectCard { display:flex; gap:10px; align-items:center; padding:8px; border:1px solid #2a3570; border-radius:12px; margin-bottom:8px; cursor:pointer; }
   .subjectCard:hover, .subjectCard.on { border-color:#ffd479; }
   .subjectCard img { width:52px; height:52px; object-fit:cover; border-radius:8px; background:#0d1330; }
@@ -288,7 +291,7 @@
   @media (max-width: 860px) {
     #timeline { display:none; left:10px; right:10px; width:auto; transform:none; bottom:calc(340px + env(safe-area-inset-bottom)); }
     #timeline.open { display:block; }
-    #subjectPanel, #gridPanel, #rerunPanel { top:106px !important; left:10px; right:10px; width:auto; transform:none; }
+    #subjectPanel, #libraryPanel, #gridPanel, #rerunPanel { top:106px !important; left:10px; right:10px; width:auto; transform:none; }
   }
 
   /* 排版整理 · Apple HIG 原则（只学原则不抄素材）：清晰 Clarity / 退让 Deference / 深度 Depth
@@ -461,6 +464,7 @@
       <div id="toolsMenu">
         <div class="menuGroup">创作查看</div>
         <button id="subjectBtn" title="只看资产角色卡，点资产看它被哪些镜头引用">主体库</button>
+        <button id="libraryBtn" title="跨画布素材库：存好的角色/场景/提示词放到当前画布复用（快捷键 L）">素材库 L</button>
         <button id="gridBtn" title="分镜/图片按镜号排宫格，单格标废重跑">分镜宫格</button>
         <button id="rerunBtn" title="标了废片待重跑的节点">待重跑 0</button>
         <button id="timelineBtn" title="显示/收起底部时间线">时间线</button>
@@ -504,6 +508,7 @@
   <button id="batchPinBtn" title="给选中的节点一起打颜色标记">批量打标记</button>
   <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
+  <button id="batchLibrary" title="把选中的节点一起存入跨画布素材库（快照，原节点不动）">存入素材库</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
   <button id="batchClear">取消多选</button>
   <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；已锁/已点头不批量，逐个点头</span></div>
@@ -553,6 +558,10 @@
 <div id="subjectPanel" class="panel"><div class="panelHead"><h3>主体库 · 资产角色卡</h3><button class="panelClose" data-close="subjectPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">点一张卡，高亮它连到的所有下游镜头；再点取消。版本号在节点详情里填（定稿版如 v2）；四件套按标题关键词粗查：主图/三视图/表情/设定说明，缺哪件先补哪件再生成。</div>
   <div id="subjectList"></div></div>
+<div id="libraryPanel" class="panel"><div class="panelHead"><h3>素材库 · 跨画布复用</h3><button class="panelClose" data-close="libraryPanel" title="关闭" aria-label="关闭">✕</button></div>
+  <div class="sub">学 TapNow 素材库、LibTV 跨项目复用：节点详情或多选后「存入素材库」，任何画布都能取。放到画布的是副本、草稿起步，不继承已锁/已点头，审过再锁再连线，别混用旧版。</div>
+  <input id="librarySearch" placeholder="搜素材标题/内容/来源画布" autocomplete="off">
+  <div id="libraryList"></div></div>
 <div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
@@ -586,6 +595,7 @@
   <div class="row">
     <button id="dSave">保存</button>
     <button id="dDuplicate" title="复制一份做变体/改稿（Ctrl+D）：保留上游引用，状态重置草稿，须重新点头">复制节点</button>
+    <button id="dLibrary" title="把这个节点存入跨画布素材库（快照，原节点不动；别的画布取用时草稿起步）">存入素材库</button>
     <button id="dDownstream" title="在右边建一个下游节点并自动连线，状态草稿">＋建下游</button>
     <button id="dImpact" title="高亮改这个节点会影响的全部下游（不只直接相连的）">看下游影响</button>
     <button id="dMarkStale" title="把全部下游打红标记待重审（不改状态、不动已锁/已点头，只提醒别混用旧结果）">标下游待重审</button>
@@ -632,7 +642,7 @@ let token = localStorage.getItem('mn_token') || '';
 let myName = localStorage.getItem('mn_name') || '';
 let currentCanvasId = localStorage.getItem('mn_canvas') || 'main';
 let simpleMode = localStorage.getItem('mn_mode') !== 'full';
-let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [] };
+let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [], library: [] };
 const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
 const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video','audio'], label:'图片/视频/音频' } ];
 let stageFilter = null;
@@ -729,7 +739,7 @@ async function runHistory(dir) {
 }
 async function api(path, opts = {}) {
   if (path === '/api/canvas') path = '/api/canvas?canvas=' + encodeURIComponent(currentCanvasId);
-  if (opts.method === 'POST' && ['/api/nodes','/api/create','/api/messages'].includes(path) && opts.body) {
+  if (opts.method === 'POST' && (['/api/nodes','/api/create','/api/messages'].includes(path) || /^\/api\/library\/[\w-]+\/apply$/.test(path)) && opts.body) {
     try { const b = JSON.parse(opts.body); if (!b.canvasId) { b.canvasId = currentCanvasId; opts = { ...opts, body: JSON.stringify(b) }; } } catch {}
   }
   const method = (opts.method || 'GET').toUpperCase();
@@ -749,7 +759,7 @@ async function api(path, opts = {}) {
   const r = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
   const data = await r.json().catch(() => ({}));
   if (r.ok && !historyBusy) {
-    if ((path === '/api/nodes' || path === '/api/create') && method === 'POST' && data && data.id)
+    if ((path === '/api/nodes' || path === '/api/create' || /^\/api\/library\/[\w-]+\/apply$/.test(path)) && method === 'POST' && data && data.id)
       recordHistory({ kind:'createNode', node: JSON.parse(JSON.stringify(data)), parentId: path === '/api/create' ? (reqBody && reqBody.parentId) || null : null });
     else if (nodeMatch && method === 'DELETE' && beforeNode)
       recordHistory({ kind:'deleteNode', node: beforeNode, origId: beforeNode.id, edges: beforeEdges || [] });
@@ -1030,7 +1040,7 @@ function bindCellButtons(root) {
 }
 
 /* 面板互斥：同一时间只开一个悬浮层，打开新的自动关旧的，不叠压 */
-const PANEL_IDS = ['toolsMenu','subjectPanel','gridPanel','rerunPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
+const PANEL_IDS = ['toolsMenu','subjectPanel','libraryPanel','gridPanel','rerunPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
 function closeAllPanels(exceptId) {
   for (const id of PANEL_IDS) {
     if (id === exceptId) continue;
@@ -1045,7 +1055,7 @@ function closeAllPanels(exceptId) {
 function openPanelOnly(id) { closeAllPanels(id); const el = $(id); if (el) el.classList.remove('forceHide'); }
 function togglePanel(id, renderFn) {
   const willOpen = !$(id).classList.contains('open'); if (willOpen) openPanelOnly(id);
-  for (const pid of ['subjectPanel','gridPanel','rerunPanel']) if (pid !== id) $(pid).classList.remove('open');
+  for (const pid of ['subjectPanel','libraryPanel','gridPanel','rerunPanel']) if (pid !== id) $(pid).classList.remove('open');
   const el = $(id); el.classList.toggle('open');
   if (el.classList.contains('open') && renderFn) renderFn();
 }
@@ -1142,6 +1152,7 @@ function render() {
   renderBatchBar();
   updateHistoryButtons();
   renderChat();
+  if ($('libraryPanel').classList.contains('open')) renderLibrary();
   bindNodes();
 }
 let lbList = [], lbId = null;
@@ -1495,6 +1506,53 @@ $('minimap').addEventListener('pointerdown', (ev) => {
 });
 
 
+/* 素材库（学 TapNow Library 存/取、LibTV 跨项目复用同一套定妆场景）：
+   存的是快照，取到当前画布是草稿副本，不继承已锁/已点头，防绕闸门混用旧版 */
+function renderLibrary() {
+  const q = ($('librarySearch').value || '').trim().toLowerCase();
+  const items = (canvas.library || []).filter(it => !q || [it.title, it.content, it.sourceCanvasName, LABELS[it.type] || it.type, it.savedBy].join(' ').toLowerCase().includes(q));
+  $('libraryList').innerHTML = items.length ? items.map(it => `<div class="subjectCard">
+    ${it.url && it.type !== 'audio' && it.type !== 'video' ? `<img src="${esc(it.url)}" alt="" loading="lazy" decoding="async">` : ''}
+    <div style="flex:1;min-width:0"><div class="t">${esc(it.title)}<span class="badge badge-draft">${LABELS[it.type] || it.type}</span>${it.meta && it.meta.assetVersion ? ' <span class="verTag">版 ' + esc(it.meta.assetVersion) + '</span>' : ''}</div>
+    <div class="d">来自「${esc(it.sourceCanvasName || '未知画布')}」· ${esc(it.savedBy || '')} 存入${metaLine(it) ? ' · ' + esc(metaLine(it)) : ''}<br>${esc(String(it.content || '').slice(0, 90))}</div>
+    ${it.type === 'audio' && it.url ? `<audio src="${esc(it.url)}" controls preload="none" style="width:100%;margin-top:6px"></audio>` : ''}
+    <div class="libActions"><button data-lib-apply="${it.id}" title="放到当前画布，草稿起步，审过再锁">放到当前画布</button><button data-lib-del="${it.id}" title="只移出素材库，不删任何画布上的节点">移出素材库</button></div></div></div>`).join('')
+    : '<div class="emptyState">' + ((canvas.library || []).length ? '没搜到这个素材，换个词试试。' : '素材库还是空的。选中一个好用的角色/场景/提示词节点，在详情里点「存入素材库」，以后每个画布都能取。') + '</div>';
+  $('libraryList').querySelectorAll('[data-lib-apply]').forEach(b => { b.onclick = async () => {
+    try {
+      const node = await api('/api/library/' + b.dataset.libApply + '/apply', { method:'POST', body: JSON.stringify({ x:(innerWidth/2 - pan.x) / zoom - 110, y:(innerHeight/2 - pan.y) / zoom - 60 }) });
+      selectedId = node.id; $('libraryPanel').classList.remove('open');
+      toast('已放到当前画布（草稿副本）：审过再锁、再连线，别直接当定稿生成');
+    } catch (e) { toast(e.message, true); }
+  }; });
+  $('libraryList').querySelectorAll('[data-lib-del]').forEach(b => { b.onclick = async () => {
+    if (!confirm('只把这份快照移出素材库，不删任何画布上的节点。确定？')) return;
+    try { await api('/api/library/' + b.dataset.libDel, { method:'DELETE' }); toast('已移出素材库，画布上的节点没动'); }
+    catch (e) { toast(e.message, true); }
+  }; });
+}
+async function saveNodeToLibrary(nodeId) {
+  const item = await api('/api/library', { method:'POST', body: JSON.stringify({ nodeId }) });
+  toast(item.existed ? '素材库里已经有这份一模一样的快照了，没重复存' : '已存入素材库，任何画布点工具→素材库（L）都能取');
+  return item;
+}
+$('dLibrary').onclick = async () => { if (selectedId) { try { await saveNodeToLibrary(selectedId); } catch (e) { toast(e.message, true); } } };
+$('batchLibrary').onclick = async () => {
+  const ids = [...multiIds]; if (!ids.length) return;
+  let ok = 0, dup = 0;
+  for (const id of ids) { try { const it = await api('/api/library', { method:'POST', body: JSON.stringify({ nodeId:id }) }); if (it.existed) dup++; else ok++; } catch (e) { toast(e.message, true); } }
+  toast(`存入素材库 ${ok} 个${dup ? '，' + dup + ' 个已有相同快照跳过' : ''}，原节点没动`);
+};
+$('librarySearch').addEventListener('input', renderLibrary);
+document.addEventListener('keydown', (ev) => {
+  if (ev.key.toLowerCase() !== 'l' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const t = ev.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  if (!token || $('join').style.display !== 'none') return;
+  togglePanel('libraryPanel', renderLibrary);
+});
+$('libraryBtn').onclick = () => togglePanel('libraryPanel', renderLibrary);
+document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { const el = $(b.dataset.close); if (el) { el.classList.remove('open'); if (b.dataset.close === 'presencePanel') el.style.display = 'none'; } }; });
 $('subjectBtn').onclick = () => togglePanel('subjectPanel', renderSubjects);
 $('gridBtn').onclick = () => togglePanel('gridPanel', renderGrid);
 $('rerunBtn').onclick = () => togglePanel('rerunPanel', renderRerun);
@@ -1822,7 +1880,7 @@ function connectEvents() {
   const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token) + '&canvas=' + encodeURIComponent(currentCanvasId));
   eventSource = es;
   es.addEventListener('canvas', (ev) => { if (dragging) return; const next = JSON.parse(ev.data);
-    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
+    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
     canvas = next; render(); });
   es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; renderPresenceOnly(); });
   es.addEventListener('kicked', () => forceLogout('你已被移除出空间'));

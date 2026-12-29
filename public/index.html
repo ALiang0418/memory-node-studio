@@ -229,7 +229,8 @@
   .shotCell img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; display:block; margin-bottom:6px; cursor:zoom-in; }
   .shotCell .t { cursor:zoom-in; } .shotCell:hover { border-color:var(--hairline); }
   #lbNav { display:none; gap:6px; align-items:center; flex-wrap:wrap; margin-top:12px; } #lbNav.open { display:flex; } #lbCount { font-size:12px; color:var(--label-3); }
-  #lbFailToggle.armed { background:#4a1620; color:#ffb3b3; border-color:#c04a4a; font-weight:700; } #lbReviewHint { flex-basis:100%; font-size:12px; color:var(--label-3); line-height:1.5; }
+  #lbFailToggle.armed { background:#4a1620; color:#ffb3b3; border-color:#c04a4a; font-weight:700; }
+  #lbFailReasonRow { display:none; flex-basis:100%; gap:6px; flex-wrap:wrap; align-items:center; } #lbFailReasonRow.open { display:flex; } #lbFailReason { flex:1; min-width:180px; } .failChip { font-size:12px; padding:4px 10px; } .failReasonLine { color:#ffb3b3; font-size:12px; line-height:1.6; margin-top:4px; } #lbReviewHint { flex-basis:100%; font-size:12px; color:var(--label-3); line-height:1.5; }
   .shotCell .t { font-size:12px; font-weight:700; line-height:1.4; word-break:break-all; }
   .shotCell .row { display:flex; gap:6px; margin-top:8px; }
   .shotCell button { padding:4px 9px; font-size:12px; }
@@ -556,7 +557,7 @@
       <div class="meta" id="lbMeta"></div>
       <div class="promptLabel">生成词 / 内容</div>
       <div id="lbPrompt"></div>
-      <div id="lbNav"><button id="lbPrev">← 上一格</button><span id="lbCount"></span><button id="lbNext">下一格 →</button><button id="lbBackGrid">回宫格</button><button id="lbLocate">定位到画布</button><button id="lbFailToggle" title="只标这一格进待重跑清单，不真生成、不花钱；点两次确认防误触">标废重跑</button><span id="lbReviewHint">逐格审：只标问题这一格，其余合格镜头不动；标废点两次确认，防误触。</span></div>
+      <div id="lbNav"><button id="lbPrev">← 上一格</button><span id="lbCount"></span><button id="lbNext">下一格 →</button><button id="lbBackGrid">回宫格</button><button id="lbLocate">定位到画布</button><button id="lbFailToggle" title="只标这一格进待重跑清单，不真生成、不花钱；点两次确认防误触">标废重跑</button><span id="lbReviewHint">逐格审：只标问题这一格，其余合格镜头不动；标废点两次确认，防误触。</span><span id="lbFailReasonRow"><input id="lbFailReason" placeholder="为什么废？一句话，如：床位漂移/半支笔敲键盘（可不填，但重跑前没依据）" maxlength="200"><button class="failChip" data-failchip="穿帮">穿帮</button><button class="failChip" data-failchip="变脸/不一致">变脸</button><button class="failChip" data-failchip="动作错">动作错</button><button class="failChip" data-failchip="画面糊/假">画面假</button><button class="failChip" data-failchip="声音错">声音错</button></span></div>
     </div>
   </div>
 </div>
@@ -590,7 +591,7 @@
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；预览里也能标废/取消重跑（点两次确认防误触，只标问题这一格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
 <div id="rerunPanel" class="panel" style="right:14px;top:106px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
-  <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
+  <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">只标记，不自动生成。重跑前先看废片原因查根因、只改问题这一格，再看分镜卡和报价，点头再花钱。</div>
   <div id="rerunList"></div></div>
 <div id="timeline"><div class="head"><span>时间线</span><b id="tlTotal"></b><span style="color:#7f8cd6">拖片段左右调序（手机点 ◀ ▶），顺序会保存；没排过的按镜号</span></div>
   <div id="timelineTrack"></div><div id="audioTrack" title="独立音轨：配音/音乐/音效单独成节点，连到对应分镜/视频，合成时分开查播放与音轨"></div></div>
@@ -605,6 +606,8 @@
   </select>
   <label>模型</label>
   <input id="dModel" placeholder="如 Seedance 2.0 / CogView-4">
+  <label>废片原因（标废时写一句，重跑前先查根因；取消重跑会自动清掉）</label>
+  <input id="dFailReason" placeholder="如：房间变乱、收餐盘有完整菜（非废片可不填）" maxlength="200">
   <label>资产版本号（定稿版如 v1/v2，换装换发型就升版，旧版归档别混用）</label>
   <input id="dAssetVersion" placeholder="如 v2（非资产可不填）">
   <div class="grid2">
@@ -1038,6 +1041,7 @@ function renderGrid() {
     <div class="shotCell">
       ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async" data-preview="${n.id}" title="放大预览">` : ''}
       <div class="t" data-preview="${n.id}" title="放大预览">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
+      ${nodeStatus(n) === 'failed' ? `<div class="failReasonLine">废片原因：${esc((n.meta && n.meta.failReason) || '未填（点标废时补一句，重跑才有依据）')}</div>` : ''}
       <div class="row"><button data-preview="${n.id}">放大预览</button><button data-locate="${n.id}">定位</button>
       ${nodeStatus(n) === 'failed' ? `<button data-unfail="${n.id}">取消重跑</button>` : `<button data-fail="${n.id}">标废重跑</button>`}</div>
     </div>`).join('') : '<div class="sub">还没有分镜/图片节点。</div>';
@@ -1048,14 +1052,16 @@ function renderRerun() {
   $('rerunList').innerHTML = list.length ? list.map(n => `
     <div class="subjectCard"><div><div class="t">${esc(n.title)}<span class="badge badge-failed">废片</span></div>
     <div class="d">${LABELS[n.type] || n.type}${metaLine(n) ? ' · ' + esc(metaLine(n)) : ''}</div>
-    <div class="row" style="display:flex;gap:6px;margin-top:6px"><button data-locate="${n.id}">定位</button><button data-unfail="${n.id}">取消重跑</button></div></div></div>`).join('')
+    <div class="failReasonLine">废片原因：${esc((n.meta && n.meta.failReason) || '未填——重跑前先补一句为什么废，别整组重 roll')}</div>
+    <div class="row" style="display:flex;gap:6px;margin-top:6px"><button data-locate="${n.id}">定位</button><button data-failreason="${n.id}">改原因</button><button data-unfail="${n.id}">取消重跑</button></div></div></div>`).join('')
     : '<div class="emptyState">清单是空的，没有废片，好事。</div>';
   bindCellButtons($('rerunList'));
 }
-async function setNodeStatus(id, status) {
+async function setNodeStatus(id, status, metaPatch) {
   const n = canvas.nodes.find(x => x.id === id); if (!n) return false;
   try {
-    const updated = await api('/api/nodes/' + id, { method: 'PATCH', body: JSON.stringify({ status, version: n.version }) });
+    const body = { status, version: n.version }; if (metaPatch) body.meta = metaPatch;
+    const updated = await api('/api/nodes/' + id, { method: 'PATCH', body: JSON.stringify(body) });
     if (updated && updated.id) Object.assign(n, updated); else { n.status = status; }
     render(); if ($('gridPanel').classList.contains('open')) renderGrid(); renderRerun();
     return true;
@@ -1067,8 +1073,18 @@ function bindCellButtons(root) {
     openLightbox(el.dataset.preview, ids);
   }; });
   root.querySelectorAll('[data-locate]').forEach(el => { el.onclick = () => { $('gridPanel').classList.remove('open'); $('rerunPanel').classList.remove('open'); locateNode(el.dataset.locate); }; });
-  root.querySelectorAll('[data-fail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.fail, 'failed'); toast('已标废，进待重跑清单（没花钱）'); }; });
-  root.querySelectorAll('[data-unfail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.unfail, 'draft'); }; });
+  root.querySelectorAll('[data-fail]').forEach(el => { el.onclick = async () => {
+    const reason = prompt('为什么废？一句话写清（穿帮/变脸/动作错…），重跑前先查根因。留空也能标，但没依据：', '');
+    if (reason === null) return;
+    if (await setNodeStatus(el.dataset.fail, 'failed', { failReason: reason.trim() })) toast('已标废，进待重跑清单（没花钱）');
+  }; });
+  root.querySelectorAll('[data-unfail]').forEach(el => { el.onclick = async () => { await setNodeStatus(el.dataset.unfail, 'draft', { failReason: '' }); }; });
+  root.querySelectorAll('[data-failreason]').forEach(el => { el.onclick = async () => {
+    const n = canvas.nodes.find(x => x.id === el.dataset.failreason); if (!n) return;
+    const reason = prompt('废片原因（一句话，重跑前先查根因）：', (n.meta && n.meta.failReason) || '');
+    if (reason === null) return;
+    if (await setNodeStatus(n.id, 'failed', { failReason: reason.trim() })) toast('废片原因已更新');
+  }; });
 }
 
 /* 面板互斥：同一时间只开一个悬浮层，打开新的自动关旧的，不叠压 */
@@ -1139,7 +1155,7 @@ function nodeMatches(n) {
   if (pinFilter && pinFilter !== 'none' && (!n.meta || n.meta.pin !== pinFilter)) return false;
   if (!searchQuery) return true;
   const q = searchQuery.toLowerCase();
-  return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || ''].join(' ').toLowerCase().includes(q);
+  return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || '', (n.meta && n.meta.failReason) || ''].join(' ').toLowerCase().includes(q);
 }
 function render() {
   if (canvas.canvases) {
@@ -1188,7 +1204,7 @@ function render() {
   bindNodes();
 }
 let lbList = [], lbId = null, lbFailArmed = null, lbFailTimer = null;
-function disarmLbFail() { lbFailArmed = null; clearTimeout(lbFailTimer); const b = $('lbFailToggle'); if (b) b.classList.remove('armed'); }
+function disarmLbFail() { lbFailArmed = null; clearTimeout(lbFailTimer); const b = $('lbFailToggle'); if (b) b.classList.remove('armed'); const r = $('lbFailReasonRow'); if (r) r.classList.remove('open'); }
 function renderLbReview(n) {
   const b = $('lbFailToggle'); if (!b || !n) return;
   const failed = nodeStatus(n) === 'failed';
@@ -1197,6 +1213,10 @@ function renderLbReview(n) {
     ? (failed ? '再点一次确认取消重跑（回草稿）' : lockedLike ? '这是' + STATUS_LABELS[nodeStatus(n)] + '，再点一次确认标废' : '再点一次确认标废（只标这一格）')
     : (failed ? '取消重跑' : '标废重跑');
   b.classList.toggle('armed', lbFailArmed === n.id);
+  const row = $('lbFailReasonRow'); if (row) row.classList.toggle('open', lbFailArmed === n.id && !failed);
+  $('lbReviewHint').textContent = failed
+    ? '废片原因：' + ((n.meta && n.meta.failReason) || '未填——在待重跑清单点「改原因」补一句，重跑前先查根因。')
+    : '逐格审：只标问题这一格，其余合格镜头不动；标废点两次确认，确认前可填一句废片原因。';
   $('lbMeta').textContent = `${LABELS[n.type] || n.type} · ${STATUS_LABELS[nodeStatus(n)]} · ${n.author} · v${n.version}`;
 }
 function openLightbox(id, list) {
@@ -1230,16 +1250,19 @@ $('lbFailToggle').onclick = async () => {
   const n = canvas.nodes.find(x => x.id === lbId); if (!n) return;
   if (lbFailArmed !== n.id) { // 第一下只武装确认，不改状态，防逐格审时误触
     lbFailArmed = n.id; renderLbReview(n);
-    clearTimeout(lbFailTimer); lbFailTimer = setTimeout(() => { disarmLbFail(); const cur = canvas.nodes.find(x => x.id === lbId); if (cur) renderLbReview(cur); }, 3500);
+    clearTimeout(lbFailTimer); lbFailTimer = setTimeout(() => { disarmLbFail(); const cur = canvas.nodes.find(x => x.id === lbId); if (cur) renderLbReview(cur); }, 30000); // 30秒够填一句原因，超时自动解除防误触
     return;
   }
   const target = nodeStatus(n) === 'failed' ? 'draft' : 'failed';
+  const reason = target === 'failed' ? $('lbFailReason').value.trim() : '';
   disarmLbFail();
-  if (await setNodeStatus(n.id, target)) {
+  if (await setNodeStatus(n.id, target, { failReason: reason })) {
+    $('lbFailReason').value = '';
     const cur = canvas.nodes.find(x => x.id === lbId); if (cur) renderLbReview(cur);
     toast(target === 'failed' ? '已标废这一格，进待重跑清单（没花钱，其余镜头不动）' : '已取消重跑，回到草稿');
   }
 };
+document.querySelectorAll('[data-failchip]').forEach(el => { el.onclick = () => { const inp = $('lbFailReason'); inp.value = inp.value.trim() ? inp.value.trim() + '；' + el.dataset.failchip : el.dataset.failchip; inp.focus(); }; });
 $('lightbox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'lightbox') closeLightbox(); });
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') closeLightbox();
@@ -1315,7 +1338,7 @@ function openDetail() {
   $('dSeconds').value = Number.isFinite(m.seconds) ? m.seconds : '';
   $('dEst').value = Number.isFinite(m.estCost) ? m.estCost : '';
   $('dActual').value = Number.isFinite(m.actualCost) ? m.actualCost : '';
-  $('dPin').value = m.pin || ''; $('dProtect').checked = m.protect === true; $('dAssetVersion').value = m.assetVersion || '';
+  $('dPin').value = m.pin || ''; $('dProtect').checked = m.protect === true; $('dAssetVersion').value = m.assetVersion || ''; $('dFailReason').value = m.failReason || '';
   $('dDelete').textContent = m.protect ? '已锁定·删不掉' : '删除';
   const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
   const up = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
@@ -1396,7 +1419,8 @@ $('dSave').onclick = async () => {
       meta: { model: $('dModel').value.trim(), seconds: $('dSeconds').value === '' ? null : Number($('dSeconds').value),
         estCost: $('dEst').value === '' ? null : Number($('dEst').value),
         actualCost: $('dActual').value === '' ? null : Number($('dActual').value),
-        pin: $('dPin').value, protect: $('dProtect').checked, assetVersion: $('dAssetVersion').value.trim() } }) });
+        pin: $('dPin').value, protect: $('dProtect').checked, assetVersion: $('dAssetVersion').value.trim(),
+        failReason: $('dStatus').value === 'failed' ? $('dFailReason').value.trim() : '' } }) });
     const dn = [...downstreamIds(n.id)].filter(id => id !== n.id).length;
     toast(dn ? `已保存；下游 ${dn} 个可能受影响，确认要重审就点「标下游待重审」` : '已保存');
   } catch (e) { toast(e.message, true); }
@@ -1826,7 +1850,7 @@ function buildPreflight() {
       s3.push({ text:`配音「${n.title}」没附台词/字幕文本：字幕要和配音一一对应，补上再合成`, id:n.id });
   }
   const failed = canvas.nodes.filter(n => nodeStatus(n) === 'failed');
-  if (failed.length) s3.push({ text:`待重跑 ${failed.length} 个（废片）：只改一格只重跑其下游，先查根因别整组重 roll` });
+  if (failed.length) { const noReason = failed.filter(n => !(n.meta && n.meta.failReason)).length; s3.push({ text:`待重跑 ${failed.length} 个（废片）${noReason ? '，其中 ' + noReason + ' 个没填废片原因' : ''}：只改一格只重跑其下游，先看原因查根因别整组重 roll` }); }
   return [
     { title:'第一步 · 确认镜头', hint:'逐行看镜号/景别/时长/动作/情绪/场景/运镜/光源/最后一帧', items:s1 },
     { title:'第二步 · 准备资产', hint:'角色三视图/场景同图/道具卡锁版，每个镜头都连线引用已锁资产', items:s2 },
@@ -1878,7 +1902,7 @@ function buildShotTable() {
   }
   lines.push(...(issues.length ? issues : ['- 无：分镜/视频都连了已锁资产（仍需逐镜人工审）']));
   const rerun = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
-  lines.push('', '## 待重跑清单（只标记，不自动生成）', ...(rerun.length ? rerun.map(n => `- ${n.title}（${LABELS[n.type] || n.type}）`) : ['- 无']));
+  lines.push('', '## 待重跑清单（只标记，不自动生成）', ...(rerun.length ? rerun.map(n => `- ${n.title}（${LABELS[n.type] || n.type}）：废片原因 ${(n.meta && n.meta.failReason) || '未填——重跑前先补'}`) : ['- 无']));
   lines.push('', '## 提示词四段式自查（学自 TapTV 公开作品结构，自有表述）',
     '- 主体+动作：谁在动、怎样动，先写清；参考图锁脸，不靠纯文字描述长相',
     '- 环境+光线：光源点名+时段，唯一主光写清',

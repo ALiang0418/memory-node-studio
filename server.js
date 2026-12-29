@@ -54,6 +54,7 @@ function cleanMeta(meta) {
     protect: m.protect === true,
     tlOrder: cleanNum(m.tlOrder, 100000),
     assetVersion: m.assetVersion ? String(m.assetVersion).trim().slice(0, 20) : '',
+    failReason: m.failReason ? String(m.failReason).trim().slice(0, 200) : '', // 标废原因：重跑前先看为什么废，别整组重 roll
   };
 }
 
@@ -75,7 +76,7 @@ function cleanTemplate(t, actor) {
   const keys = new Set();
   const nodes = nodesIn.map((n, i) => {
     const key = String((n && n.key) || ('k' + i)).slice(0, 80); keys.add(key);
-    const meta = cleanMeta(n && n.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null;
+    const meta = cleanMeta(n && n.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = '';
     return { key, type: NODE_TYPES.includes(n && n.type) ? n.type : 'note',
       title: String((n && n.title) || '未命名节点').slice(0, 120), content: String((n && n.content) || '').slice(0, 20000),
       url: n && n.url ? String(n.url).slice(0, 2000) : '', meta,
@@ -93,7 +94,7 @@ function cleanTemplate(t, actor) {
 }
 function cleanLibraryItem(it, actor) {
   const meta = cleanMeta(it && it.meta);
-  meta.actualCost = null; meta.protect = false; meta.tlOrder = null; // 复用副本不带实际花费/防删锁/时间线序
+  meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; // 复用副本不带实际花费/防删锁/时间线序
   return {
     id: String((it && it.id) || uid()), type: NODE_TYPES.includes(it && it.type) ? it.type : 'note',
     title: String((it && it.title) || '未命名素材').slice(0, 120), content: String((it && it.content) || '').slice(0, 20000),
@@ -350,7 +351,7 @@ function applyLibrary(actor, itemId, input) {
   const it = db.library.find(x => x.id === itemId);
   if (!it) throw httpError(404, '素材不存在（可能已被移出素材库）');
   const node = addNode(actor, { type: it.type, title: it.title, content: it.content, url: it.url,
-    status: 'draft', meta: { ...it.meta, actualCost: null, protect: false, tlOrder: null },
+    status: 'draft', meta: { ...it.meta, actualCost: null, protect: false, tlOrder: null, failReason: '' },
     x: input && input.x, y: input && input.y, canvasId: input && input.canvasId });
   audit(actor, 'apply_library', `${it.title} -> ${node.canvasId}`); saveDb(); broadcastCanvas();
   return node;
@@ -393,7 +394,7 @@ function applyTemplate(actor, templateId, input) {
   const idMap = new Map(); const created = [];
   for (const n of tpl.nodes) {
     const node = addNode(actor, { type: n.type, title: n.title, content: n.content, url: n.url, status: 'draft',
-      meta: { ...n.meta, actualCost: null, protect: false, tlOrder: null },
+      meta: { ...n.meta, actualCost: null, protect: false, tlOrder: null, failReason: '' },
       x: baseX + (n.dx || 0), y: baseY + (n.dy || 0), canvasId: input && input.canvasId });
     idMap.set(n.key, node.id); created.push(node);
   }

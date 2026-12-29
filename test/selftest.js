@@ -230,6 +230,12 @@ async function main() {
     check('非图片 dataUrl 上传被拒 400', badUp.status === 400);
     check('页面含宫格单格放大预览/上一格下一格/回宫格（逐格审不用反复定位）', html.includes('data-preview') && html.includes('放大预览') && html.includes('id="lbPrev"') && html.includes('id="lbNext"') && html.includes('回宫格') && html.includes('lbStep'));
     check('页面含预览内标废/取消重跑（点两次确认防误触，只标问题这一格）', html.includes('id="lbFailToggle"') && html.includes('lbFailArmed') && html.includes('再点一次确认标废') && html.includes('只标问题这一格') && html.includes('disarmLbFail'));
+    check('页面含标废附原因（预览填原因+快捷词/待重跑清单改原因/详情字段/导出带原因）', html.includes('id="lbFailReason"') && html.includes('data-failchip') && html.includes('data-failreason') && html.includes('id="dFailReason"') && html.includes('废片原因') && html.includes('没填废片原因'));
+    const failNode = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'video', title: '镜99 废片', status: 'failed', meta: { failReason: '  床位漂移；半支笔敲键盘  ' } }) });
+    check('废片原因存入 meta 并清洗空白', failNode.status === 201 && failNode.data.meta.failReason === '床位漂移；半支笔敲键盘', JSON.stringify(failNode.data));
+    const failLib = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: failNode.data.id }) });
+    check('废片存入素材库不带废片原因（副本别继承）', failLib.status === 201 && failLib.data.meta.failReason === '', JSON.stringify(failLib.data));
+    await req('/api/library/' + failLib.data.id, { method: 'DELETE', headers: auth });
     check('页面含手机底部抽屉下滑收起（贴底/把手/滑过72px收起，桌面不生效）', html.includes('手机端底部抽屉') && html.includes('closeSheet') && html.includes('sheetDy > 72') && html.includes('innerWidth > 860') && html.includes('72dvh'));
     check('页面含音频/独立音轨（拖入成节点、连镜头、合成别漏音轨）', html.includes('id="audioTrack"') && html.includes('独立音轨') && html.includes("audio:'音频'") && html.includes('音频未连分镜/视频'));
     const wavHead = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';

@@ -204,6 +204,7 @@ async function main() {
     const edgeGone2 = await req('/api/edges/' + edgeDel.data.id, { method: 'DELETE', headers: auth });
     check('删除连线接口（撤销连线用）：删掉后 404', edgeDel.status === 201 && edgeGone.status === 200 && edgeGone2.status === 404);
     check('页面含下游影响提示/标下游待重审（只打标记不改状态）', html.includes('id="dImpact"') && html.includes('id="dMarkStale"') && html.includes('改这里会影响全部下游') && html.includes("meta:{ pin:'red' }") && html.includes('不动已锁/已点头'));
+    check('页面含开工三步自查（确认镜头/准备资产/合成提示词，只查不改）', html.includes('id="checkBtn"') && html.includes('buildPreflight') && html.includes('确认镜头') && html.includes('准备资产') && html.includes('合成提示词') && html.includes('先补完再谈付费生成') && html.includes('开工三步自查'));
 
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;

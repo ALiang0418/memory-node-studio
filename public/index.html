@@ -212,9 +212,15 @@
     gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px);
     background:#121838f2; border:1px solid #6ab8ff88; border-radius:12px; padding:8px 10px; font-size:12px; }
   #batchBar b { color:#6ab8ff; }
-  #compareBox { position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center; background:rgba(5,8,25,.82); padding:14px; }
-  #compareBox.open { display:flex; }
-  #compareCard { width:min(980px,96vw); max-height:92vh; overflow-y:auto; background:#121a3d; border:1px solid #33448f; border-radius:16px; padding:16px; }
+  #compareBox, #checkBox { position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center; background:rgba(5,8,25,.82); padding:14px; }
+  #compareBox.open, #checkBox.open { display:flex; }
+  #compareCard, #checkCard { width:min(980px,96vw); max-height:92vh; overflow-y:auto; background:#121a3d; border:1px solid #33448f; border-radius:16px; padding:16px; }
+  /* 开工三步自查（学 LibTV 脚本节点确认镜头/准备资产/合成提示词，自有闸门粗查） */
+  .chkStep { margin:12px 0; border:1px solid #33448f; border-radius:12px; padding:10px 12px; }
+  .chkStep h4 { margin:0 0 6px; font-size:14px; }
+  .chkStep .ok { color:#8be0a4; } .chkStep .bad { color:#ffd479; }
+  .chkItem { font-size:12px; line-height:1.7; color:#cdd6ff; }
+  .chkItem a { color:#9db4ff; cursor:pointer; text-decoration:underline; }
   #compareCols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
   .cmpCol img, .cmpCol video { width:100%; max-height:46vh; object-fit:contain; background:#0d1330; border-radius:10px; }
   .cmpCol .cmpBody { white-space:pre-wrap; font-size:12px; line-height:1.6; color:#cdd6ff; max-height:24vh; overflow-y:auto; }
@@ -254,6 +260,7 @@
   <select id="statusFilter" title="按状态筛选"><option value="">全部状态</option><option value="draft">草稿</option><option value="review">待审</option><option value="locked">已锁</option><option value="approved">已点头</option><option value="done">完成</option><option value="failed">废片</option></select>
   <select id="pinFilter" title="按颜色标记筛选"><option value="">全部标记</option><option value="red">红·待办急</option><option value="yellow">黄·待审</option><option value="green">绿·可用</option><option value="blue">蓝·参考</option><option value="none">无标记</option></select>
   <span id="searchCount"></span></span>
+  <button id="checkBtn" title="开工三步自查：确认镜头→准备资产→合成提示词，逐项报缺，付费生成前先过这一关（只查不改、不花钱）">开工自查</button>
   <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
   <button id="undoBtn" title="撤销自己上一步操作（Ctrl+Z）：改节点/拖动/建删节点/连线/批量标记都可撤，只撤自己的，不动朋友的改动" disabled>↩ 撤销</button>
   <button id="redoBtn" title="重做刚撤销的操作（Ctrl+Shift+Z）" disabled>↪ 重做</button>
@@ -303,6 +310,13 @@
   <div id="cmpDiff" style="font-size:12px;color:#ffd479;line-height:1.7;margin:8px 0"></div>
   <div id="compareCols"></div>
   <div style="font-size:12px;color:#93a0d8;margin-top:10px">学 LibTV 角色卡锁版：定稿版编版本号（如 v2），后面只调定稿卡、不重新描述长相；换装/换发型就升版本号，旧版留着归档。对比只看不改，不花钱。</div>
+</div></div>
+
+<div id="checkBox"><div id="checkCard">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">开工三步自查 · 付费生成前先过这一关</h3><button id="chkClose">关闭 Esc</button></div>
+  <div id="chkVerdict" style="font-size:13px;color:#ffd479;line-height:1.7;margin:8px 0"></div>
+  <div id="chkBody"></div>
+  <div style="font-size:12px;color:#93a0d8;margin-top:10px">学 LibTV 脚本节点三步检查（确认镜头→准备资产→合成提示词），自有实现：按连线、状态和内容关键词粗查，只报缺不自动改、不生成、不花钱。粗查全过也不等于能批量——先探针一镜、逐秒挑毛病、ALiang 点头再付费。点条目里的节点名可定位。</div>
 </div></div>
 
 <div id="subjectPanel" class="panel"><h3>主体库 · 资产角色卡</h3>
@@ -1161,6 +1175,99 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); runHistory('redo'); }
 });
 function mdCell(v) { return String(v ?? '').replace(/\|/g, '｜').replace(/\s*\n\s*/g, ' '); }
+/* 开工三步自查：学 LibTV 脚本节点 确认镜头→准备资产→合成提示词；只查不改，关键词粗查会误报，人工复核 */
+function buildPreflight() {
+  const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
+  const upOf = (n) => canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
+  const lockedLike = (n) => ['locked','approved','done'].includes(nodeStatus(n));
+  const shots = canvas.nodes.filter(n => n.type === 'storyboard').sort(byShot);
+  const assets = canvas.nodes.filter(n => n.type === 'asset');
+  const prompts = canvas.nodes.filter(n => n.type === 'prompt').sort(byShot);
+  const videos = canvas.nodes.filter(n => n.type === 'video').sort(byShot);
+  const s1 = [], s2 = [], s3 = [];
+  // 第一步 确认镜头：镜号/景别/时长/动作/情绪/场景/运镜/光源/最后一帧
+  if (!shots.length) s1.push({ text:'还没有分镜节点：先拆分镜，每镜一张卡再谈生成' });
+  const seenNo = {};
+  for (const n of shots) {
+    const no = shotNo(n);
+    if (no === null) s1.push({ text:`「${n.title}」没镜号：标题写清第几镜/幕，宫格和时间线才排得对`, id:n.id });
+    else if (seenNo[no]) s1.push({ text:`镜号 ${no} 重了：「${seenNo[no]}」和「${n.title}」同号，改一个`, id:n.id });
+    else seenNo[no] = n.title;
+    const c = n.content || '';
+    const miss = [];
+    if (!/景别|特写|近景|中景|全景|远景/.test(c)) miss.push('景别');
+    if (!(/时长|秒/.test(c) || Number.isFinite(n.meta && n.meta.seconds))) miss.push('时长');
+    if (!/动作/.test(c)) miss.push('动作');
+    if (!/情绪|表情|微动作/.test(c)) miss.push('情绪/微动作');
+    if (!/场景|环境|地点/.test(c)) miss.push('场景');
+    if (!/运镜|机位|焦段|固定机位|推镜|跟拍/.test(c)) miss.push('运镜/机位');
+    if (!/光源|窗光|顶灯|台灯|路灯|屏幕光/.test(c)) miss.push('光源点名');
+    if (!/最后一帧|结尾帧|尾帧/.test(c)) miss.push('最后一帧');
+    if (miss.length) s1.push({ text:`「${n.title}」分镜卡缺：${miss.join('、')}（关键词粗查，写了但换了说法可忽略）`, id:n.id });
+    if (!lockedLike(n)) s1.push({ text:`「${n.title}」还是「${STATUS_LABELS[nodeStatus(n)]}」：未点头，勿付费生成`, id:n.id });
+  }
+  // 第二步 准备资产：锁版/四件套/每个镜头都引用已锁资产
+  if (!assets.length) s2.push({ text:'还没有资产节点：人物三视图/场景空镜/道具先建先锁，别靠模型现编' });
+  const unlockedAssets = assets.filter(n => !lockedLike(n));
+  if (unlockedAssets.length) s2.push({ text:`${unlockedAssets.length} 个资产还没锁（${unlockedAssets.slice(0, 5).map(n => n.title).join('、')}${unlockedAssets.length > 5 ? '…' : ''}）：自己审过网格再改「已锁」` });
+  const noVersion = assets.filter(n => !(n.meta && n.meta.assetVersion));
+  if (assets.length && noVersion.length) s2.push({ text:`${noVersion.length} 个资产没编版本号：定稿版填 v1/v2，换装换发型升版，旧版归档别混用` });
+  for (const n of [...shots, ...videos]) {
+    if (!upOf(n).some(x => x.type === 'asset' && lockedLike(x)))
+      s2.push({ text:`「${n.title}」没连已锁资产：素材在画布上≠这一镜引用了主体，连线引用定妆/场景卡`, id:n.id });
+  }
+  // 第三步 合成提示词：每镜有提示词、四段齐、台词声音、模型报价、闸门
+  if (shots.length && !prompts.length) s3.push({ text:'还没有提示词节点：分镜确认后逐镜合成提示词，别直接拿分镜卡去生成' });
+  for (const n of shots) {
+    const down = downstreamIds(n.id);
+    if (!prompts.some(p => down.has(p.id))) s3.push({ text:`「${n.title}」下游没有提示词节点：这一镜的提示词还没合成`, id:n.id });
+  }
+  for (const n of prompts) {
+    const c = n.content || '';
+    const miss = [];
+    if (!/主体|动作/.test(c)) miss.push('主体+动作');
+    if (!/环境|场景|光源|光线/.test(c)) miss.push('环境+光线');
+    if (!/运镜|机位|镜头/.test(c)) miss.push('运镜+节奏');
+    if (!/风格|氛围|色调/.test(c)) miss.push('风格+氛围');
+    if (!/台词|旁白|声音|音效|音乐|无台词/.test(c)) miss.push('台词/声音（没有也写明无台词）');
+    if (!/负面|禁忌|约束|不要|禁止/.test(c)) miss.push('负面/约束');
+    if (miss.length) s3.push({ text:`提示词「${n.title}」缺：${miss.join('、')}`, id:n.id });
+    if (!lockedLike(n)) s3.push({ text:`提示词「${n.title}」未点头：合成完逐条检查，点头才进生成`, id:n.id });
+  }
+  for (const n of [...prompts, ...videos]) {
+    const m = n.meta || {};
+    const miss = [];
+    if (!m.model) miss.push('模型');
+    if (!Number.isFinite(m.seconds)) miss.push('秒数');
+    if (!Number.isFinite(m.estCost) && !Number.isFinite(m.actualCost)) miss.push('预估费用');
+    if (miss.length) s3.push({ text:`「${n.title}」没填${miss.join('、')}：报价先算清再点头，账要报全`, id:n.id });
+    const w = gateWarning(n);
+    if (w) s3.push({ text:`「${n.title}」${w}`, id:n.id });
+  }
+  const failed = canvas.nodes.filter(n => nodeStatus(n) === 'failed');
+  if (failed.length) s3.push({ text:`待重跑 ${failed.length} 个（废片）：只改一格只重跑其下游，先查根因别整组重 roll` });
+  return [
+    { title:'第一步 · 确认镜头', hint:'逐行看镜号/景别/时长/动作/情绪/场景/运镜/光源/最后一帧', items:s1 },
+    { title:'第二步 · 准备资产', hint:'角色三视图/场景同图/道具卡锁版，每个镜头都连线引用已锁资产', items:s2 },
+    { title:'第三步 · 合成提示词', hint:'镜头/动作/台词旁白/音乐音效汇总逐条检查，模型秒数报价齐了才生成', items:s3 },
+  ];
+}
+function openCheck() {
+  const steps = buildPreflight();
+  const total = steps.reduce((a, s) => a + s.items.length, 0);
+  $('chkVerdict').textContent = total
+    ? `三步共 ${total} 项待补——先补完再谈付费生成。补的顺序就按三步来：镜头没确认，别急着合成提示词。`
+    : '三步粗查全过。但这只是关键词+连线粗查，不等于能批量：先探针一镜、逐秒挑毛病、ALiang 点头再付费。';
+  $('chkBody').innerHTML = steps.map(s => `<div class="chkStep"><h4>${s.title} <span class="${s.items.length ? 'bad' : 'ok'}">${s.items.length ? s.items.length + ' 项待补' : '✓ 粗查通过'}</span></h4>
+    <div class="chkItem" style="color:#93a0d8">${s.hint}</div>
+    ${s.items.map(it => `<div class="chkItem">· ${it.id ? `<a data-chk="${it.id}">${esc(it.text)}</a>` : esc(it.text)}</div>`).join('')}</div>`).join('');
+  $('chkBody').querySelectorAll('[data-chk]').forEach(a => { a.onclick = () => { $('checkBox').classList.remove('open'); locateNode(a.dataset.chk); }; });
+  $('checkBox').classList.add('open');
+}
+$('checkBtn').onclick = openCheck;
+$('chkClose').onclick = () => $('checkBox').classList.remove('open');
+$('checkBox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'checkBox') $('checkBox').classList.remove('open'); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') $('checkBox').classList.remove('open'); });
 function buildShotTable() {
   const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
   const rows = canvas.nodes.filter(n => ['storyboard','prompt','image','video'].includes(n.type)).sort(byShot);
@@ -1193,6 +1300,11 @@ function buildShotTable() {
     '- 运镜+节奏：一镜一主运镜，速度词写慢/轻，最后一帧写死',
     '- 风格+氛围：风格卡约束复述，禁忌与负面清单齐全',
     '- 筛选三查：首尾帧人物是否一致、手部有无畸形、运镜是否平滑；样片先行，确认卡核对输入与参数再付费正式生成');
+  lines.push('', '## 开工三步自查（确认镜头→准备资产→合成提示词，粗查只报缺）');
+  for (const s of buildPreflight()) {
+    lines.push('', `### ${s.title}（${s.items.length ? s.items.length + ' 项待补' : '粗查通过'}）`);
+    lines.push(...(s.items.length ? s.items.map(it => '- ' + it.text) : ['- 无（仍需人工逐镜审，探针先行）']));
+  }
   return lines.join('\n');
 }
 $('shotTableBtn').onclick = () => {

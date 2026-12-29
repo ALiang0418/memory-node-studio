@@ -76,6 +76,7 @@ async function main() {
     check('新节点默认 status=draft 且 meta 为空', video.data.status === 'draft' && video.data.meta && video.data.meta.model === '' && video.data.meta.estCost === null);
 
     console.log('[流水线状态 / meta / 预算]');
+        check('顶栏整理：常用一行+工具菜单分组+流水线筛选第二层+面板关闭', html.includes('id="toolsBtn"') && html.includes('id="toolsMenu"') && html.includes('创作查看') && html.includes('导出与接入') && html.includes('id="subbar"') && html.includes('id="filterToggle"') && html.includes('panelClose') && html.includes('id="checkBtn"') && html.includes('id="undoBtn"'));
     check('页面含流水线条与建流水线按钮', html.includes('id="pipeline"') && html.includes('建流水线') && html.includes('未锁资产') && html.includes('未点头'));
     check('页面含节点搜索/状态筛选/导出分镜表/一致性检查', html.includes('id="searchInput"') && html.includes('Ctrl+K') && html.includes('id="statusFilter"') && html.includes('导出分镜表') && html.includes('一致性检查') && html.includes('提示词四段式自查') && html.includes('没连已锁资产'));
     check('页面含主体库/分镜宫格/时间线/风格卡/引用显示', html.includes('主体库') && html.includes('分镜宫格') && html.includes('待重跑') && html.includes('id="timeline"') && html.includes('风格卡 · 写实克制') && html.includes('引用了谁'));

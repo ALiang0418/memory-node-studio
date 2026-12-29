@@ -527,6 +527,7 @@ function importData(actor, payload, mode) {
     db.edges.push(...edges.filter(e => !edgeKey.has(e.from + '>' + e.to)));
     if (importedLibrary) { ensureLibrary(); const haveLib = new Set(db.library.map(x => x.id)); db.library.push(...importedLibrary.filter(x => !haveLib.has(x.id))); }
     if (importedTemplates) { ensureTemplates(); const haveTpl = new Set(db.templates.map(x => x.id)); db.templates.push(...importedTemplates.filter(x => !haveTpl.has(x.id))); }
+    if (data.assets && typeof data.assets === 'object') db.assets = { ...(db.assets || {}), ...data.assets };
     audit(actor, 'import_merge', `+${added.length} 节点`);
     saveDb(); broadcastCanvas();
     return { ok: true, mode, addedNodes: added.length, totalNodes: db.nodes.length };
@@ -555,8 +556,8 @@ function sendJson(res, status, obj) {
 function readBody(req) {
   return new Promise((resolve) => {
     let data = '';
-    // 导入备份可能较大，上限 10MB
-    req.on('data', c => { data += c; if (data.length > 1e7) req.destroy(); });
+    // 导入备份含自托管资产图会越来越大（2026-12-29 备份已 13MB，旧 10MB 上限导回失败），上限放宽到 80MB
+    req.on('data', c => { data += c; if (data.length > 8e7) req.destroy(); });
     req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch { resolve({}); } });
   });
 }

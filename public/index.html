@@ -100,6 +100,18 @@
     border:2px dashed #ffd479; border-radius:18px; background:#0b1026cc; color:#ffd479;
     font-size:17px; letter-spacing:.05em; pointer-events:none; text-align:center; padding:20px; }
   #dropHint.show { display:flex; }
+  /* 新手引导（学 LibTV 进画布弹引导下一步/知道了、TapNow 教程可跳过可重看，自有实现：只在本机记看过，不往画布塞教程节点） */
+  #tour { position:fixed; left:50%; bottom:118px; transform:translateX(-50%); z-index:59; display:none;
+    width:min(520px, calc(100vw - 28px)); background:#121838f8; border:1px solid #ffd47988; border-radius:16px;
+    padding:16px 18px; box-shadow:0 16px 48px #000c; color:#e8ecff; }
+  #tour.open { display:block; }
+  #tour h3 { margin:0 0 6px; font-size:16px; color:#ffd479; }
+  #tour p { margin:0; font-size:13.5px; line-height:1.75; color:#dfe5ff; }
+  #tour .tourFoot { display:flex; align-items:center; gap:8px; margin-top:14px; }
+  #tour .tourDots { flex:1; letter-spacing:4px; color:#7f8cd6; font-size:11px; }
+  #tour .tourDots b { color:#ffd479; }
+  .tourHi { outline:3px solid #ffd479 !important; outline-offset:3px; border-radius:10px; }
+  @media (max-width:860px){ #tour{ bottom:calc(300px + env(safe-area-inset-bottom)); } }
   /* 加载 / 错误提示 toast */
   #toast { position:fixed; left:50%; top:58px; transform:translateX(-50%) translateY(-8px); z-index:60;
     background:#1a2250f5; border:1px solid #4a5ac0; color:#e8ecff; border-radius:12px; padding:9px 16px;
@@ -275,6 +287,7 @@
   <button id="importBtn" title="从备份文件恢复">导入</button>
   <input id="importFile" type="file" accept="application/json,.json" hidden>
   <button id="apiBtn">API 接入</button>
+  <button id="tourBtn" title="新手引导：5 步看懂画布怎么用，可跳过、可重看，不花钱不改画布">？新手引导</button>
 </header>
 
 <div id="pipeline" title="点阶段高亮该类节点，再点取消"></div>
@@ -292,6 +305,9 @@
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
   <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或双击画布空白处选类型放节点；也可以把图片/文本文件直接拖进来，或截图后 Ctrl+V 粘贴成节点。<br>朋友和 agent 放的东西会实时出现在这里。</p></div>
 <div id="dropHint">松手就放上画布：图片成图片节点，.txt/.md 成笔记节点（草稿，审过再锁）</div>
+<div id="tour" role="dialog" aria-label="新手引导"><h3 id="tourTitle"></h3><p id="tourBody"></p>
+  <div class="tourFoot"><span class="tourDots" id="tourDots"></span>
+  <button id="tourSkip">跳过</button><button id="tourPrev">上一步</button><button id="tourNext">下一步</button></div></div>
 <div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
@@ -1440,12 +1456,42 @@ async function doCreate() {
 $('createBtn').onclick = doCreate;
 $('createInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doCreate(); });
 
+/* 新手引导（学 LibTV 进画布弹引导、TapNow 教程可跳过可重看）：5 步讲清分区/放节点/锁资产/查找/付费闸门。
+   只在本机 localStorage 记看过，不建教程节点污染画布；顶栏「？新手引导」随时重看。 */
+const TOUR_STEPS = [
+  { hi:'pipeline', title:'1/5 先认路：一条流水线从左到右', body:'顶部这条是进度：剧本 → 资产 → 分镜 → 提示词 → 图片/视频，数字是每类有几个、锁了几个，点一下只亮那一类。画布已分区：上面想法剧本、中间分镜和资产提示词、下面资产图。找不到东西先点「看全图 F」。' },
+  { hi:'addNodeBtn', title:'2/5 放东西上画布，三种办法', body:'双击画布空白处选类型放节点；把图片或 .txt/.md 文件直接拖进来、截图后 Ctrl+V 也能成节点（都是草稿，审过再锁）；也可以在下面对话框说一句、或让自己的 agent 经 API 放上来。点节点看详情，双击看大图和生成词。' },
+  { hi:'subjectBtn', title:'3/5 先锁资产，再谈生成', body:'人物定妆、场景、道具先在「主体库」里锁死并编版本号（如 v2），分镜连上已锁资产再写提示词。节点状态：草稿 → 待审 → 已锁/已点头 → 完成，废片标出来待重跑。没连已锁资产的视频卡会亮黄色警告，别硬生成。' },
+  { hi:'searchBox', title:'4/5 找节点和改错', body:'Ctrl+K 搜标题/内容，回车跳到第一个；还能按状态、颜色标记筛选。右下小地图点哪跳哪，F 看全图。改错了 Ctrl+Z 撤销（只撤你自己这台电脑的操作，不动朋友的）。Shift+点或 Shift+拖空白可多选批量打标记。' },
+  { hi:'checkBtn', title:'5/5 花钱之前，先过自查', body:'付费生成前点「开工自查」：确认镜头 → 准备资产 → 合成提示词，逐项报缺，只查不改、不花钱。补完再点「导出分镜表」看预算合计。记住：没点头不生成，先小样探针、过关才批量。左下角能和朋友聊天，东西会实时同步。' },
+];
+let tourIdx = 0;
+function renderTour() {
+  const st = TOUR_STEPS[tourIdx];
+  $('tourTitle').textContent = st.title; $('tourBody').textContent = st.body;
+  $('tourDots').innerHTML = TOUR_STEPS.map((_, i) => i === tourIdx ? '<b>●</b>' : '○').join('');
+  $('tourPrev').disabled = tourIdx === 0;
+  $('tourNext').textContent = tourIdx === TOUR_STEPS.length - 1 ? '知道了' : '下一步';
+  document.querySelectorAll('.tourHi').forEach(el => el.classList.remove('tourHi'));
+  const target = $(st.hi); if (target) target.classList.add('tourHi');
+}
+function openTour() { tourIdx = 0; $('tour').classList.add('open'); renderTour(); }
+function closeTour(mark = true) { $('tour').classList.remove('open');
+  document.querySelectorAll('.tourHi').forEach(el => el.classList.remove('tourHi'));
+  if (mark) try { localStorage.setItem('mn_tour_done', '1'); } catch {} }
+$('tourBtn').onclick = openTour;
+$('tourSkip').onclick = () => closeTour();
+$('tourPrev').onclick = () => { if (tourIdx > 0) { tourIdx--; renderTour(); } };
+$('tourNext').onclick = () => { if (tourIdx < TOUR_STEPS.length - 1) { tourIdx++; renderTour(); } else closeTour(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('tour').classList.contains('open')) closeTour(); });
+
 let eventSource = null;
 function forceLogout(msg) {
   if (eventSource) { eventSource.close(); eventSource = null; }
   token = '';
   localStorage.removeItem('mn_token');
   $('presencePanel').style.display = 'none';
+  if (typeof closeTour === 'function') closeTour(false);
   $('join').style.display = 'flex';
   $('joinName').value = myName || '';
   $('joinCode').value = '';
@@ -1471,6 +1517,7 @@ async function enter() {
     $('join').style.display = 'none';
     render(); connectEvents();
     toast('进来啦，' + (myName || '朋友'));
+    try { if (!localStorage.getItem('mn_tour_done')) openTour(); } catch {}
   } finally { $('loading').style.display = 'none'; }
 }
 

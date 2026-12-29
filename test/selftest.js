@@ -198,6 +198,11 @@ async function main() {
     check('页面含空状态/头像/导出按钮', html.includes('画布还是空的') && html.includes('avatars') && html.includes('exportBtn'));
     check('页面含时间线拖拽排序持久化（只调顺序不动源节点）', html.includes('byTimeline') && html.includes('saveTimelineOrder') && html.includes('tlOrder') && html.includes('拖片段左右调序'));
     check('页面含版本对比/资产版本号/四件套粗查（选定稿版别混用旧版）', html.includes('id="batchCompare"') && html.includes('openCompare') && html.includes('assetVersion') && html.includes('subjectKit') && html.includes('四件套粗查') && html.includes('旧版归档'));
+    check('页面含撤销/重做（只撤自己的操作，不用整画布快照）', html.includes('id="undoBtn"') && html.includes('id="redoBtn"') && html.includes('runHistory') && html.includes('recordHistory') && html.includes('只撤自己的，不动朋友的改动') && html.includes('idRemap'));
+    const edgeDel = await req('/api/edges', { method: 'POST', headers: auth, body: JSON.stringify({ from: n1.data.id, to: video.data.id, label: '撤销测试连线' }) });
+    const edgeGone = await req('/api/edges/' + edgeDel.data.id, { method: 'DELETE', headers: auth });
+    const edgeGone2 = await req('/api/edges/' + edgeDel.data.id, { method: 'DELETE', headers: auth });
+    check('删除连线接口（撤销连线用）：删掉后 404', edgeDel.status === 201 && edgeGone.status === 200 && edgeGone2.status === 404);
     check('页面含下游影响提示/标下游待重审（只打标记不改状态）', html.includes('id="dImpact"') && html.includes('id="dMarkStale"') && html.includes('改这里会影响全部下游') && html.includes("meta:{ pin:'red' }") && html.includes('不动已锁/已点头'));
 
     console.log('[MCP HTTP + MCP Apps]');

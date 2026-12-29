@@ -484,6 +484,14 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/api/edges') return sendJson(res, 201, connectNodes(actor.name, body.from, body.to, body.label));
+      const edgeMatch = url.pathname.match(/^\/api\/edges\/([\w-]+)$/);
+      if (edgeMatch && req.method === 'DELETE') {
+        const edge = db.edges.find(e => e.id === edgeMatch[1]);
+        if (!edge) return sendJson(res, 404, { error: '连线不存在' });
+        db.edges = db.edges.filter(e => e.id !== edgeMatch[1]);
+        audit(actor.name, 'delete_edge', `${edge.from}->${edge.to}`); saveDb(); broadcastCanvas();
+        return sendJson(res, 200, { ok: true });
+      }
       if (req.method === 'POST' && url.pathname === '/api/messages') return sendJson(res, 201, sendChat(actor.name, body.text));
       return sendJson(res, 404, { error: '未知接口' });
     }

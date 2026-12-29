@@ -255,6 +255,8 @@
   <select id="pinFilter" title="按颜色标记筛选"><option value="">全部标记</option><option value="red">红·待办急</option><option value="yellow">黄·待审</option><option value="green">绿·可用</option><option value="blue">蓝·参考</option><option value="none">无标记</option></select>
   <span id="searchCount"></span></span>
   <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
+  <button id="undoBtn" title="撤销自己上一步操作（Ctrl+Z）：改节点/拖动/建删节点/连线/批量标记都可撤，只撤自己的，不动朋友的改动" disabled>↩ 撤销</button>
+  <button id="redoBtn" title="重做刚撤销的操作（Ctrl+Shift+Z）" disabled>↪ 重做</button>
   <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
   <button id="addNodeBtn">＋ 放节点</button>
   <button id="exportBtn" title="导出备份（防免费档丢数据）">导出备份</button>
@@ -409,9 +411,107 @@ function renderMinimap() {
 }
 
 const $ = (id) => document.getElementById(id);
+
+/* 撤销/重做（学 TapNow Ctrl+Z / Shift+Ctrl+Z，自有实现）：
+   操作级历史，只撤自己这台浏览器刚做的改动（建/删/改/拖节点、连线、批量），
+   不用整画布快照恢复——那样会把朋友刚改的东西一起退掉。
+   连续 700ms 内的连环操作（批量标记、建流水线、整组拖动）合成一步撤销。
+   聊天、踢人、导入不进历史；导入覆盖画布后历史清空。 */
+let undoStack = [], redoStack = [], historyBusy = false, lastRecordAt = 0;
+const idRemap = new Map(); // 节点删后重建 id 会变，旧 id 映射到新 id，后续历史还能对上
+function resolveId(id) { let cur = id, guard = 0; while (idRemap.has(cur) && guard++ < 20) cur = idRemap.get(cur); return cur; }
+function updateHistoryButtons() {
+  const u = $('undoBtn'), r = $('redoBtn'); if (!u || !r) return;
+  u.disabled = !undoStack.length || historyBusy; r.disabled = !redoStack.length || historyBusy;
+  u.textContent = '↩ 撤销' + (undoStack.length ? ' ' + undoStack.length : '');
+  r.textContent = '↪ 重做' + (redoStack.length ? ' ' + redoStack.length : '');
+}
+function recordHistory(op) {
+  if (!op || historyBusy) return;
+  const now = Date.now();
+  if (undoStack.length && now - lastRecordAt < 700) undoStack[undoStack.length - 1].push(op);
+  else undoStack.push([op]);
+  if (undoStack.length > 50) undoStack.shift();
+  lastRecordAt = now; redoStack = []; updateHistoryButtons();
+}
+function nodeFields(n) { return { type:n.type, title:n.title, content:n.content, url:n.url || '', x:n.x, y:n.y, status:nodeStatus(n), meta:JSON.parse(JSON.stringify(n.meta || {})) }; }
+async function recreateNode(op) {
+  const node = await api('/api/nodes', { method:'POST', body: JSON.stringify(nodeFields(op.node)) });
+  idRemap.set(op.node.id, node.id); op.node = { ...op.node, id: node.id };
+  if (op.parentId) { try { await api('/api/edges', { method:'POST', body: JSON.stringify({ from: resolveId(op.parentId), to: node.id, label:'接着做' }) }); } catch { /* 父节点没了就不连 */ } }
+  for (const e of (op.edges || [])) {
+    const from = e.from === op.origId ? node.id : resolveId(e.from);
+    const to = e.to === op.origId ? node.id : resolveId(e.to);
+    try { await api('/api/edges', { method:'POST', body: JSON.stringify({ from, to, label: e.label || '' }) }); } catch { /* 另一头没了就不连 */ }
+  }
+  return node;
+}
+async function applyHistoryOp(op, dir) { // dir: 'undo' | 'redo'
+  if (op.kind === 'createNode') {
+    if (dir === 'undo') await api('/api/nodes/' + resolveId(op.node.id), { method:'DELETE' });
+    else await recreateNode(op);
+  } else if (op.kind === 'deleteNode') {
+    if (dir === 'undo') await recreateNode(op);
+    else await api('/api/nodes/' + resolveId(op.node.id), { method:'DELETE' });
+  } else if (op.kind === 'patchNode') {
+    const id = resolveId(op.id);
+    const cur = canvas.nodes.find(n => n.id === id);
+    if (!cur) throw new Error('节点已不存在，撤不了这一步');
+    await api('/api/nodes/' + id, { method:'PATCH', body: JSON.stringify({ ...(dir === 'undo' ? op.before : op.after), version: cur.version }) });
+  } else if (op.kind === 'createEdge') {
+    if (dir === 'undo') await api('/api/edges/' + op.edge.id, { method:'DELETE' });
+    else { const e = await api('/api/edges', { method:'POST', body: JSON.stringify({ from: resolveId(op.edge.from), to: resolveId(op.edge.to), label: op.edge.label || '' }) }); op.edge = e; }
+  }
+}
+async function runHistory(dir) {
+  const from = dir === 'undo' ? undoStack : redoStack;
+  const to = dir === 'undo' ? redoStack : undoStack;
+  if (!from.length || historyBusy) { if (!from.length) toast(dir === 'undo' ? '没有可撤销的了（只记自己这台浏览器做的操作）' : '没有可重做的了'); return; }
+  historyBusy = true; updateHistoryButtons();
+  const entry = from[from.length - 1];
+  try {
+    const ops = dir === 'undo' ? [...entry].reverse() : entry;
+    for (const op of ops) await applyHistoryOp(op, dir);
+    from.pop(); to.push(entry); lastRecordAt = 0;
+    canvas = await api('/api/canvas'); render();
+    toast((dir === 'undo' ? '已撤销' : '已重做') + '一步（' + entry.length + ' 个操作），朋友的改动没动');
+  } catch (e) {
+    toast((dir === 'undo' ? '撤销' : '重做') + '没成：' + e.message + '（可能节点已被别人改/删，刷新后再看）', true);
+    try { canvas = await api('/api/canvas'); render(); } catch { /* 忽略 */ }
+  } finally { historyBusy = false; updateHistoryButtons(); }
+}
 async function api(path, opts = {}) {
+  const method = (opts.method || 'GET').toUpperCase();
+  let reqBody = null; try { reqBody = opts.body ? JSON.parse(opts.body) : null; } catch { reqBody = null; }
+  const nodeMatch = path.match(/^\/api\/nodes\/([\w-]+)$/);
+  let beforeNode = null, beforeEdges = null, edgeExisted = false;
+  if (!historyBusy && nodeMatch && (method === 'PATCH' || method === 'DELETE')) {
+    const n = canvas.nodes.find(x => x.id === nodeMatch[1]);
+    if (n) { beforeNode = JSON.parse(JSON.stringify(n));
+      // 拖动时画布坐标已被本地改掉，原始位置从拖动起点取
+      if (dragging && dragging.group) { const g = dragging.group.find(g => g.id === n.id);
+        if (g && Number.isFinite(g.origX)) { beforeNode.x = g.origX; beforeNode.y = g.origY; } }
+      beforeEdges = canvas.edges.filter(e => e.from === n.id || e.to === n.id).map(e => ({ ...e })); }
+  }
+  if (!historyBusy && path === '/api/edges' && method === 'POST' && reqBody)
+    edgeExisted = canvas.edges.some(e => e.from === reqBody.from && e.to === reqBody.to);
   const r = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
   const data = await r.json().catch(() => ({}));
+  if (r.ok && !historyBusy) {
+    if ((path === '/api/nodes' || path === '/api/create') && method === 'POST' && data && data.id)
+      recordHistory({ kind:'createNode', node: JSON.parse(JSON.stringify(data)), parentId: path === '/api/create' ? (reqBody && reqBody.parentId) || null : null });
+    else if (nodeMatch && method === 'DELETE' && beforeNode)
+      recordHistory({ kind:'deleteNode', node: beforeNode, origId: beforeNode.id, edges: beforeEdges || [] });
+    else if (nodeMatch && method === 'PATCH' && beforeNode && reqBody) {
+      const before = {}, after = {};
+      for (const k of ['title','content','url','x','y','status']) if (reqBody[k] !== undefined) { before[k] = beforeNode[k]; after[k] = reqBody[k]; }
+      if (reqBody.meta !== undefined) { before.meta = beforeNode.meta || {}; after.meta = { ...(beforeNode.meta || {}), ...reqBody.meta }; }
+      if (JSON.stringify(before) !== JSON.stringify(after)) recordHistory({ kind:'patchNode', id: nodeMatch[1], before, after });
+    }
+    else if (path === '/api/edges' && method === 'POST' && data && data.id && !edgeExisted)
+      recordHistory({ kind:'createEdge', edge: { ...data } });
+    else if (path === '/api/import' && method === 'POST') { undoStack = []; redoStack = []; updateHistoryButtons(); }
+  }
   if (!r.ok) {
     // 已在空间内却 401：多半被移除/令牌失效，回登录框（forceLogout 定义在下方，运行时已就绪）
     if (r.status === 401 && token && $('join').style.display === 'none' && typeof forceLogout === 'function') forceLogout('你已被移除出空间，或令牌已失效');
@@ -726,6 +826,7 @@ function render() {
   renderEdges();
   renderMinimap();
   renderBatchBar();
+  updateHistoryButtons();
   renderChat();
   bindNodes();
 }
@@ -798,8 +899,8 @@ function bindNodes() {
       selectedId = id; openDetail(); render();
       const node = canvas.nodes.find(n => n.id === id);
       const group = (multiIds.has(id) && multiIds.size > 1)
-        ? [...multiIds].map(gid => canvas.nodes.find(n => n.id === gid)).filter(Boolean).map(n => ({ id: n.id, ox: n.x - node.x, oy: n.y - node.y }))
-        : [{ id, ox: 0, oy: 0 }];
+        ? [...multiIds].map(gid => canvas.nodes.find(n => n.id === gid)).filter(Boolean).map(n => ({ id: n.id, ox: n.x - node.x, oy: n.y - node.y, origX: n.x, origY: n.y }))
+        : [{ id, ox: 0, oy: 0, origX: node.x, origY: node.y }];
       dragging = { id, dx: (ev.clientX - pan.x) / zoom - node.x, dy: (ev.clientY - pan.y) / zoom - node.y, moved: false, group };
       ev.stopPropagation();
     });
@@ -1056,6 +1157,8 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('searchInput').focus(); $('searchInput').select(); }
   if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) fitAll();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedId && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); duplicateNode(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); runHistory(e.shiftKey ? 'redo' : 'undo'); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); runHistory('redo'); }
 });
 function mdCell(v) { return String(v ?? '').replace(/\|/g, '｜').replace(/\s*\n\s*/g, ' '); }
 function buildShotTable() {
@@ -1191,6 +1294,8 @@ async function enter() {
 }
 
 $('fitBtn').onclick = fitAll;
+$('undoBtn').onclick = () => runHistory('undo');
+$('redoBtn').onclick = () => runHistory('redo');
 const activePointers = new Map(); let pinchStart = null;
 $('canvasWrap').addEventListener('pointerdown', (ev) => { activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (activePointers.size === 2) { const [a, b] = [...activePointers.values()];

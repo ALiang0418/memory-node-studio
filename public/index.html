@@ -486,6 +486,7 @@
         <button id="createToggleBtn" title="显示/收起创作对话框">创作对话框</button>
         <div class="menuGroup">导出与接入（全部画布）</div>
         <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
+        <button id="srtBtn" title="从音频/分镜节点的台词导出字幕 SRT：写了时间码按时间码，没写按镜号顺序和秒数估时，进剪辑软件再校时">导出字幕 SRT</button>
         <button id="exportBtn" title="导出备份（防免费档丢数据）">导出全部画布备份</button>
         <button id="importBtn" title="从备份文件恢复">导入备份</button>
         <input id="importFile" type="file" accept="application/json,.json" hidden>
@@ -1462,7 +1463,7 @@ async function fileToNode(file, pos, idx) {
     const up = await api('/api/assets', { method:'POST', body: JSON.stringify({ dataUrl, name: file.name || '拖入音频' }) });
     return api('/api/nodes', { method:'POST', body: JSON.stringify({
       type:'audio', title: baseTitle || '拖入的音频',
-      content:'拖入上画布的音频，草稿待审：写清用途（配音/音乐/音效）、对齐镜号、台词/字幕文本；独立音轨，连到对应分镜/视频节点；先试听核时长，合成时分开查播放与音轨，别把试音版当定稿。',
+      content:'拖入上画布的音频，草稿待审：写清用途（配音/音乐/音效）、对齐镜号、台词/字幕文本（导出 SRT 用：一行一句，可写 [00:01.0-00:03.0] 台词定时间码，没写按秒数估时）；独立音轨，连到对应分镜/视频节点；先试听核时长，合成时分开查播放与音轨，别把试音版当定稿。',
       url: up.url, status:'draft', ...at }) });
   }
   if (/\.(txt|md)$/i.test(file.name || '') || /^text\//.test(file.type || '')) {
@@ -1810,6 +1811,90 @@ function buildShotTable() {
   }
   return lines.join('\n');
 }
+
+/* 字幕导出 SRT（学 LibTV 配音与字幕一一对应联动、TapNow 开字幕生成字幕文本节点，自有实现）：
+   从音频节点（没有就退到分镜节点）的台词/字幕行导出。写了 [起-止] 时间码的按原样；
+   没写的按镜号顺序排，时长用节点秒数、没有就按字数估（约4字/秒），长句按标点拆条。
+   估时只是初稿，进剪辑软件对着配音校时（开头/中段/结尾三处听一遍），别直接烧进成片。 */
+function srtTime(sec) {
+  sec = Math.max(0, sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), ss = Math.floor(sec % 60);
+  const ms = Math.round((sec - Math.floor(sec)) * 1000);
+  const pad = (v, n) => String(v).padStart(n, '0');
+  return `${pad(h, 2)}:${pad(m, 2)}:${pad(ss, 2)},${pad(ms, 3)}`;
+}
+function parseClock(t) {
+  const parts = String(t).trim().replace(',', '.').split(':').map(Number);
+  if (parts.some(x => !Number.isFinite(x))) return null;
+  return parts.reduce((a, b) => a * 60 + b, 0);
+}
+function subtitleLines(n) {
+  const out = [];
+  for (const raw of String(n.content || '').split(/\r?\n/)) {
+    let line = raw.trim();
+    if (!line || /^(用途|对齐|音色|时长|音量|模型|状态|备注|约束|负面)/.test(line)) continue;
+    let start = null, end = null;
+    const timed = line.match(/^\[?\s*([\d:.，,]+)\s*(?:-|~|→|-->)\s*([\d:.，,]+)\s*\]?\s*[:：]?\s*(.+)$/);
+    if (timed) { start = parseClock(timed[1]); end = parseClock(timed[2]); line = timed[3].trim(); }
+    const labeled = line.match(/^(?:台词|字幕|旁白|歌词)(?:\s*\/\s*(?:台词|字幕|旁白))?\s*[:：]\s*(.+)$/);
+    if (labeled) line = labeled[1].trim();
+    else if (start === null && n.type !== 'audio') continue; /* 分镜只收明确标了台词/旁白的行，防把画面描述当字幕 */
+    else if (start === null && !/台词|字幕|旁白|歌词/.test(raw) && !/^[「“"]/.test(line)) continue;
+    line = line.replace(/^[「“"]|[」”"]$/g, '').trim();
+    if (!line || /^(无台词|无字幕|无旁白)$/.test(line)) continue;
+    out.push({ text: line, start, end });
+  }
+  return out;
+}
+function splitSubtitle(text) {
+  if (text.length <= 18) return [text];
+  const parts = text.match(/[^，。！？；、,.!?;]+[，。！？；、,.!?;]?/g) || [text];
+  const out = []; let cur = '';
+  for (const part of parts) {
+    if (cur && (cur + part).length > 18) { out.push(cur); cur = part; } else cur += part;
+    while (cur.length > 18) { out.push(cur.slice(0, 18)); cur = cur.slice(18); }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function buildSrt() {
+  let sources = canvas.nodes.filter(n => n.type === 'audio').sort(byShot);
+  let fromAudio = sources.some(n => subtitleLines(n).length);
+  if (!fromAudio) sources = canvas.nodes.filter(n => n.type === 'storyboard').sort(byShot);
+  const cues = []; let cursor = 0, skipped = 0, estimated = 0;
+  for (const n of sources) {
+    const lines = subtitleLines(n);
+    if (!lines.length) { if (n.type === 'audio') skipped++; continue; }
+    const nodeSec = n.meta && Number.isFinite(n.meta.seconds) && n.meta.seconds > 0 ? n.meta.seconds : null;
+    const totalChars = lines.reduce((a, l) => a + l.text.length, 0) || 1;
+    for (const line of lines) {
+      const chunks = splitSubtitle(line.text);
+      if (line.start !== null && line.end !== null && line.end > line.start) {
+        let t = line.start; const span = line.end - line.start;
+        for (const c of chunks) { const d = span * c.length / line.text.length; cues.push({ start: t, end: t + d, text: c }); t += d; }
+        cursor = Math.max(cursor, line.end);
+      } else {
+        const span = nodeSec ? nodeSec * line.text.length / totalChars : Math.max(1.2, line.text.length / 4);
+        let t = cursor;
+        for (const c of chunks) { const d = Math.max(0.8, span * c.length / line.text.length); cues.push({ start: t, end: t + d, text: c }); t += d; }
+        cursor = t + 0.15; estimated++;
+      }
+    }
+  }
+  cues.sort((a, b) => a.start - b.start);
+  const text = cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}`).join('\n\n') + (cues.length ? '\n' : '');
+  return { text, count: cues.length, skipped, estimated, fromAudio };
+}
+$('srtBtn').onclick = () => {
+  const r = buildSrt();
+  if (!r.count) { toast('没找到可导出的台词：在音频节点内容里写「台词：…」（一行一句，可带 [00:01.0-00:03.0] 时间码），或在分镜卡写「台词：…」再导出', true); return; }
+  const blob = new Blob([r.text], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '字幕-' + new Date().toISOString().slice(0, 10) + '.srt';
+  a.click(); URL.revokeObjectURL(a.href);
+  toast(`字幕 SRT 已导出 ${r.count} 条（${r.fromAudio ? '来自音频节点' : '音频没台词，来自分镜卡'}${r.estimated ? `，${r.estimated} 句按秒数/字数估时` : ''}${r.skipped ? `，${r.skipped} 个音频没台词跳过` : ''}）；进剪辑软件对着配音校时再用`);
+};
 $('shotTableBtn').onclick = () => {
   const blob = new Blob([buildShotTable()], { type: 'text/markdown;charset=utf-8' });
   const a = document.createElement('a');

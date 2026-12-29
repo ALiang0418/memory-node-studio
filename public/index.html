@@ -442,6 +442,24 @@
   body.simple .stage { min-height:28px; padding:3px 10px; font-size:12px; }
   @media (max-width:1100px){ .primaryBar .btnText { display:none; } header h1{ max-width:110px; overflow:hidden; text-overflow:ellipsis; } }
   @media (max-width:860px){ header h1{ display:none; } #canvasSelect{ max-width:104px; } .primaryBar > button{ padding:7px 9px; } }
+
+  /* 手机端底部抽屉（学 LibTV 手机审片优先、高频工具收边缘）：面板贴底升起，
+     上半屏仍看得见画布；顶部把手提示可下滑收起，不新增按钮、不挡常用操作 */
+  @media (max-width:860px){
+    .panel, #detail, #presencePanel, #chat, #timeline {
+      left:8px !important; right:8px !important; width:auto !important; max-width:none !important;
+      top:auto !important; bottom:calc(8px + env(safe-area-inset-bottom)) !important;
+      max-height:min(72dvh, calc(100dvh - 120px)) !important; overflow-y:auto;
+      border-radius:24px; padding-top:22px !important; transform:none;
+      transition:transform .22s ease; touch-action:pan-y; }
+    .panel::before, #detail::before, #presencePanel::before, #chat::before, #timeline::before {
+      content:""; position:absolute; top:8px; left:50%; transform:translateX(-50%);
+      width:44px; height:5px; border-radius:99px; background:rgba(205,214,255,.4); pointer-events:none; }
+    .panel, #detail, #presencePanel { position:fixed; }
+    #chat { max-height:min(62dvh, calc(100dvh - 120px)) !important; }
+    #timeline { max-height:min(52dvh, calc(100dvh - 120px)) !important; }
+    .sheetDragging { transition:none !important; }
+  }
 </style>
 </head>
 <body>
@@ -1624,6 +1642,39 @@ document.addEventListener('keydown', (ev) => {
 });
 $('libraryBtn').onclick = () => togglePanel('libraryPanel', renderLibrary);
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { const el = $(b.dataset.close); if (el) { el.classList.remove('open'); if (b.dataset.close === 'presencePanel') el.style.display = 'none'; } }; });
+/* 手机底部抽屉下滑收起：只在面板滚到顶、从顶部把手区往下滑时触发，
+   不抢面板内滚动/输入；滑过 72px 松手收起，没滑够弹回。桌面端不生效。 */
+function closeSheet(id) {
+  const el = $(id); if (!el) return;
+  el.classList.remove('open', 'showSimple'); el.style.transform = '';
+  if (id === 'detail' || id === 'presencePanel') el.style.display = 'none';
+  if (id === 'chat' || id === 'timeline') el.classList.add('forceHide');
+  if (id === 'timeline') el.classList.add('tlHidden');
+}
+for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','presencePanel','detail','chat','timeline']) {
+  const el = $(sheetId); if (!el) continue;
+  let sheetStartY = null, sheetDy = 0;
+  el.addEventListener('touchstart', (ev) => {
+    sheetStartY = null; sheetDy = 0;
+    if (innerWidth > 860 || ev.touches.length !== 1 || el.scrollTop > 0) return;
+    const t = ev.touches[0], r = el.getBoundingClientRect();
+    if (t.clientY - r.top > 56) return; /* 只认顶部把手区，内容区照常滚动 */
+    if (ev.target.closest('input,textarea,select,button,a')) return;
+    sheetStartY = t.clientY;
+  }, { passive: true });
+  el.addEventListener('touchmove', (ev) => {
+    if (sheetStartY === null || ev.touches.length !== 1) return;
+    sheetDy = Math.max(0, ev.touches[0].clientY - sheetStartY);
+    if (sheetDy > 4) { el.classList.add('sheetDragging'); el.style.transform = `translateY(${sheetDy}px)`; }
+  }, { passive: true });
+  const sheetEnd = () => {
+    if (sheetStartY === null) return;
+    const shouldClose = sheetDy > 72;
+    sheetStartY = null; sheetDy = 0; el.classList.remove('sheetDragging');
+    if (shouldClose) closeSheet(sheetId); else el.style.transform = '';
+  };
+  el.addEventListener('touchend', sheetEnd); el.addEventListener('touchcancel', sheetEnd);
+}
 $('subjectBtn').onclick = () => togglePanel('subjectPanel', renderSubjects);
 $('gridBtn').onclick = () => togglePanel('gridPanel', renderGrid);
 $('rerunBtn').onclick = () => togglePanel('rerunPanel', renderRerun);

@@ -230,6 +230,7 @@ async function main() {
     check('非图片 dataUrl 上传被拒 400', badUp.status === 400);
     check('页面含宫格单格放大预览/上一格下一格/回宫格（逐格审不用反复定位）', html.includes('data-preview') && html.includes('放大预览') && html.includes('id="lbPrev"') && html.includes('id="lbNext"') && html.includes('回宫格') && html.includes('lbStep'));
     check('页面含预览内标废/取消重跑（点两次确认防误触，只标问题这一格）', html.includes('id="lbFailToggle"') && html.includes('lbFailArmed') && html.includes('再点一次确认标废') && html.includes('只标问题这一格') && html.includes('disarmLbFail'));
+    check('页面含手机底部抽屉下滑收起（贴底/把手/滑过72px收起，桌面不生效）', html.includes('手机端底部抽屉') && html.includes('closeSheet') && html.includes('sheetDy > 72') && html.includes('innerWidth > 860') && html.includes('72dvh'));
     check('页面含音频/独立音轨（拖入成节点、连镜头、合成别漏音轨）', html.includes('id="audioTrack"') && html.includes('独立音轨') && html.includes("audio:'音频'") && html.includes('音频未连分镜/视频'));
     const wavHead = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
     const upAudio = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: wavHead, name: '配音试听.wav' }) });

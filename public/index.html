@@ -95,6 +95,11 @@
   #empty .big { font-size:34px; margin-bottom:8px; }
   #empty h2 { margin:0 0 8px; font-size:19px; color:#e8ecff; letter-spacing:.06em; }
   #empty p { margin:4px 0; font-size:13px; line-height:1.6; }
+  /* 拖文件上画布提示（学 TapNow 拖拽/粘贴成节点） */
+  #dropHint { position:fixed; inset:14px; z-index:58; display:none; align-items:center; justify-content:center;
+    border:2px dashed #ffd479; border-radius:18px; background:#0b1026cc; color:#ffd479;
+    font-size:17px; letter-spacing:.05em; pointer-events:none; text-align:center; padding:20px; }
+  #dropHint.show { display:flex; }
   /* 加载 / 错误提示 toast */
   #toast { position:fixed; left:50%; top:58px; transform:translateX(-50%) translateY(-8px); z-index:60;
     background:#1a2250f5; border:1px solid #4a5ac0; color:#e8ecff; border-radius:12px; padding:9px 16px;
@@ -285,7 +290,8 @@
 <div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
 <div id="quickAdd"><div class="qaTitle">在这里放一个节点（Esc 取消）</div></div>
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
-  <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或双击画布空白处选类型放节点。朋友和 agent 放的东西会实时出现在这里。</p></div>
+  <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或双击画布空白处选类型放节点；也可以把图片/文本文件直接拖进来，或截图后 Ctrl+V 粘贴成节点。<br>朋友和 agent 放的东西会实时出现在这里。</p></div>
+<div id="dropHint">松手就放上画布：图片成图片节点，.txt/.md 成笔记节点（草稿，审过再锁）</div>
 <div id="presencePanel"><h3>在线成员</h3><div id="memberList"></div></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
@@ -379,7 +385,7 @@
     <input id="createInput" placeholder="说一句想做什么，生成好自动放上画布…" autocomplete="off">
     <button id="createBtn">生成</button>
   </div>
-  <div id="createHint">选中一个节点再生成，会自动连线「接着做」。图片/视频由接入的 agent 生成后自动上画布。</div>
+  <div id="createHint">选中一个节点再生成，会自动连线「接着做」。参考图/定妆照可直接拖进画布，或截图后 Ctrl+V 粘贴成节点；视频由接入的 agent 生成后自动上画布。</div>
 </div>
 
 <div id="join">
@@ -1095,6 +1101,69 @@ $('canvasWrap').addEventListener('dblclick', (ev) => {
       selectedId = node.id; toast(LABELS[type] + '节点放好了，在右边详情里填内容');
     } catch (e) { toast(e.message, true); }
   }; });
+});
+
+/* 拖文件 / 粘贴上画布（学 TapNow Add files：拖拽、Ctrl+V 粘贴，每个文件成一个节点；
+   LibTV 同样把本地素材拖成节点）。自有实现：图片走已有 /api/assets 自托管，
+   .txt/.md 读成笔记节点；一律草稿起步，不自动锁、不连线冒充引用，审过再改状态。
+   输入框里粘贴不拦截（打字优先）；拖到窗口别处也拦住，免得浏览器直接打开文件把画布冲掉。 */
+const DROP_IMG_MAX = 5 * 1024 * 1024, DROP_TEXT_MAX = 200 * 1024;
+function readFileAs(file, mode) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('读文件失败：' + file.name));
+    if (mode === 'dataUrl') r.readAsDataURL(file); else r.readAsText(file);
+  });
+}
+async function fileToNode(file, pos, idx) {
+  const baseTitle = (file.name || '').replace(/\.[^.]+$/, '').slice(0, 80);
+  const at = { x: pos.x + idx * 36, y: pos.y + idx * 36 };
+  if (/^image\//.test(file.type || '')) {
+    if (file.size > DROP_IMG_MAX) throw new Error('「' + file.name + '」超过 5MB，先压小再拖（画布备份会跟着变大）');
+    const dataUrl = await readFileAs(file, 'dataUrl');
+    const up = await api('/api/assets', { method:'POST', body: JSON.stringify({ dataUrl, name: file.name || '粘贴图片' }) });
+    return api('/api/nodes', { method:'POST', body: JSON.stringify({
+      type:'image', title: baseTitle || ('粘贴图片 ' + new Date().toLocaleTimeString('zh-CN', { hour12:false })),
+      content:'拖入/粘贴上画布的参考图，草稿待审：确认是定稿版再改资产节点、编版本号、连到分镜，别混用旧版。',
+      url: up.url, status:'draft', ...at }) });
+  }
+  if (/\.(txt|md)$/i.test(file.name || '') || /^text\//.test(file.type || '')) {
+    if (file.size > DROP_TEXT_MAX) throw new Error('「' + file.name + '」超过 200KB，先拆小再拖');
+    const text = await readFileAs(file, 'text');
+    return api('/api/nodes', { method:'POST', body: JSON.stringify({
+      type:'note', title: baseTitle || '拖入的文本', content: String(text).slice(0, 20000),
+      status:'draft', ...at }) });
+  }
+  throw new Error('「' + (file.name || '这个文件') + '」暂时只收图片和 .txt/.md，视频/音频等 agent 生成后自动上画布');
+}
+async function handleDroppedFiles(files, pos) {
+  const list = [...files]; if (!list.length) return;
+  toast('正在把 ' + list.length + ' 个文件放上画布…');
+  let ok = 0; const errs = [];
+  for (let i = 0; i < list.length; i++) {
+    try { const n = await fileToNode(list[i], pos, i); selectedId = n.id; ok++; }
+    catch (e) { errs.push(e.message); }
+  }
+  if (ok) toast('已放上画布 ' + ok + ' 个节点（草稿，审过再锁/连线）' + (errs.length ? '；没成的：' + errs.join('；') : ''), !!errs.length);
+  else toast(errs.join('；') || '没放成', true);
+}
+let dragDepth = 0;
+window.addEventListener('dragenter', (ev) => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) { dragDepth++; $('dropHint').classList.add('show'); } });
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('dropHint').classList.remove('show'); });
+window.addEventListener('dragover', (ev) => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
+window.addEventListener('drop', (ev) => {
+  if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
+  ev.preventDefault(); dragDepth = 0; $('dropHint').classList.remove('show');
+  if (!token || $('join').style.display !== 'none') { toast('先登录进入空间，再拖文件进来', true); return; }
+  handleDroppedFiles(ev.dataTransfer.files, { x:(ev.clientX - pan.x) / zoom, y:(ev.clientY - pan.y) / zoom });
+});
+document.addEventListener('paste', (ev) => {
+  const t = ev.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  const files = ev.clipboardData ? [...ev.clipboardData.files] : [];
+  if (!files.length || !token || $('join').style.display !== 'none') return;
+  ev.preventDefault();
+  handleDroppedFiles(files, { x:(innerWidth/2 - pan.x) / zoom - 110, y:(innerHeight/2 - pan.y) / zoom - 60 });
 });
 document.addEventListener('pointerdown', (ev) => { if (!$('quickAdd').contains(ev.target)) hideQuickAdd(); });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hideQuickAdd(); });

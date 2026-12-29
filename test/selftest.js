@@ -205,6 +205,13 @@ async function main() {
     check('删除连线接口（撤销连线用）：删掉后 404', edgeDel.status === 201 && edgeGone.status === 200 && edgeGone2.status === 404);
     check('页面含下游影响提示/标下游待重审（只打标记不改状态）', html.includes('id="dImpact"') && html.includes('id="dMarkStale"') && html.includes('改这里会影响全部下游') && html.includes("meta:{ pin:'red' }") && html.includes('不动已锁/已点头'));
     check('页面含开工三步自查（确认镜头/准备资产/合成提示词，只查不改）', html.includes('id="checkBtn"') && html.includes('buildPreflight') && html.includes('确认镜头') && html.includes('准备资产') && html.includes('合成提示词') && html.includes('先补完再谈付费生成') && html.includes('开工三步自查'));
+    check('页面含拖文件/粘贴上画布（学 TapNow 拖拽 Ctrl+V 成节点，草稿起步）', html.includes('id="dropHint"') && html.includes('handleDroppedFiles') && html.includes('fileToNode') && html.includes('Ctrl+V 粘贴成节点') && html.includes('草稿待审'));
+    const png1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+    const up = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: png1x1, name: '拖入参考图.png' }) });
+    const assetGet = up.data.url ? await fetch(BASE + up.data.url) : null;
+    check('拖入图片自托管上传并可取回（/api/assets → /assets/:id 200）', up.status === 201 && !!up.data.url && assetGet && assetGet.status === 200);
+    const badUp = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: 'data:text/plain;base64,aGk=' }) });
+    check('非图片 dataUrl 上传被拒 400', badUp.status === 400);
 
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;

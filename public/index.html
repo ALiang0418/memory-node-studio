@@ -336,13 +336,12 @@
   /* 极简模式（默认）：默认只剩画布，功能收进菜单；完整模式恢复上一轮布局 */
   #searchBtn, #plusBtn { display:none; }
   body.simple header { background:rgba(11,16,38,.55); border-bottom-color:transparent; }
-  body.simple #avatars, body.simple #online, body.simple #pipelineBtn, body.simple #checkBtn,
-  body.simple #undoBtn, body.simple #redoBtn, body.simple #tourBtn { display:none; }
+  body.simple #avatars, body.simple #online { display:none; }
   body.simple #searchBtn, body.simple #plusBtn { display:block; min-width:40px; min-height:40px; border-radius:99px; font-size:17px; padding:6px 12px; }
   body.simple #searchBox { display:none; }
   body.simple.searchOpen #searchBox { display:flex; }
   body.simple #toolsBtn { min-width:40px; min-height:40px; border-radius:99px; font-size:16px; }
-  body.simple #subbar, body.simple #minimap { display:none; }
+  body.simple #minimap { display:none; }
   body.simple #timeline { display:none; }
   body.simple #timeline.open { display:block; }
   body:not(.simple) #timeline.tlHidden { display:none; }
@@ -420,6 +419,18 @@
   body.simple #plusBtn, body.simple #searchBtn { display:block; }
   #plusBtn, #searchBtn { min-width:40px; min-height:40px; border-radius:99px; font-size:17px; padding:6px 12px; }
   @media (max-width:860px){ header h1{font-size:15px} .panel h3{font-size:var(--fs-headline)} }
+
+  /* 第四轮紧急修复：工具菜单点击恢复 + 常用操作常驻放出来，低频才收菜单 */
+  .primaryBar { gap:6px; }
+  .primaryBar > button { min-height:40px; padding:7px 12px; border-radius:99px; white-space:nowrap; }
+  #searchBtn, #plusBtn { display:block; }
+  #filterToggle { display:block; }
+  #filterBar { display:none; }
+  #filterBar.open { display:flex; }
+  body.simple #subbar { top:54px; padding:4px 12px; }
+  body.simple .stage { min-height:28px; padding:3px 10px; font-size:12px; }
+  @media (max-width:1100px){ .primaryBar .btnText { display:none; } header h1{ max-width:110px; overflow:hidden; text-overflow:ellipsis; } }
+  @media (max-width:860px){ header h1{ display:none; } #canvasSelect{ max-width:104px; } .primaryBar > button{ padding:7px 9px; } }
 </style>
 </head>
 <body>
@@ -432,6 +443,12 @@
   <span class="sp"></span>
   <button id="searchBtn" title="搜索节点">⌕</button><button id="plusBtn" title="放一个节点">＋</button><span id="searchBox"><input id="searchInput" placeholder="搜节点 Ctrl+K" title="搜标题/内容/作者，回车定位第一个，Esc 清除"><span id="searchCount"></span></span>
   <div class="primaryBar">
+    <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋<span class="btnText"> 建流水线</span></button>
+    <button id="checkBtn" title="开工三步自查，只查不改、不花钱">✓<span class="btnText"> 开工自查</span></button>
+    <button id="undoBtn" title="撤销自己上一步操作（Ctrl+Z），只撤自己的，不动朋友的改动" disabled>↩<span class="btnText"> 撤销</span></button>
+    <button id="redoBtn" title="重做刚撤销的操作（Ctrl+Shift+Z）" disabled>↪<span class="btnText"> 重做</span></button>
+    <button id="chatBtn" title="显示/收起聊天栏">💬<span class="btnText"> 聊天</span></button>
+    <button id="modeBtn" title="简洁模式清爽、完整模式显示全部界面">简洁</button>
     <div class="toolsWrap">
       <button id="toolsBtn" title="创作查看、画布操作、导出与接入都在这里">工具 ▾</button>
       <div id="toolsMenu">
@@ -453,14 +470,8 @@
         <div class="menuGroup">当前画布</div>
         <button id="newCanvasBtn" title="新建一个独立画布（新项目），旧画布完整保留">＋ 新建画布</button>
         <button id="renameCanvasBtn" title="给当前画布改名">重命名画布</button>
-        <button id="pipelineBtn" title="一键建 剧本→资产→分镜→提示词→视频 流水线模板">＋ 建流水线</button>
-        <button id="checkBtn" title="开工三步自查，只查不改、不花钱">✓ 开工自查</button>
-        <button id="undoBtn" title="撤销自己上一步操作（Ctrl+Z），只撤自己的，不动朋友的改动" disabled>↩ 撤销</button>
-        <button id="redoBtn" title="重做刚撤销的操作（Ctrl+Shift+Z）" disabled>↪ 重做</button>
         <button id="tourBtn" title="新手引导，可跳过、可重看">？ 新手引导</button>
-        <button id="chatBtn" title="显示/收起聊天栏">聊天栏</button>
         <button id="createToggleBtn" title="显示/收起创作对话框">创作对话框</button>
-        <button id="modeBtn" title="简洁模式默认只剩画布；完整模式恢复流水线条等全部界面">切换到完整模式</button>
         <div class="menuGroup">导出与接入（全部画布）</div>
         <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
         <button id="exportBtn" title="导出备份（防免费档丢数据）">导出全部画布备份</button>
@@ -1823,12 +1834,18 @@ $('joinBtn').onclick = async () => {
 /* 极简/完整模式 + 多画布切换 */
 function applyMode() {
   document.body.classList.toggle('simple', simpleMode);
-  $('modeBtn').textContent = simpleMode ? '切换到完整模式' : '切换到简洁模式';
+  $('modeBtn').textContent = simpleMode ? '简洁' : '完整'; $('modeBtn').title = simpleMode ? '当前简洁模式，点切完整模式' : '当前完整模式，点切简洁模式';
   try { localStorage.setItem('mn_mode', simpleMode ? 'simple' : 'full'); } catch {}
 }
 applyMode();
-$('modeBtn').onclick = () => { simpleMode = !simpleMode; applyMode(); toast(simpleMode ? '简洁模式：默认只剩画布，功能在菜单里' : '完整模式：流水线条等全部显示'); };
+$('modeBtn').onclick = () => { simpleMode = !simpleMode; applyMode(); toast(simpleMode ? '简洁模式：常用操作常驻，低频在工具菜单' : '完整模式：全部界面显示'); };
 $('searchBtn').onclick = () => { document.body.classList.toggle('searchOpen'); if (document.body.classList.contains('searchOpen')) $('searchInput').focus(); };
+/* 工具菜单开关（第四轮恢复：第三轮去重误删此段导致工具栏打不开） */
+$('toolsBtn').onclick = (e) => { e.stopPropagation(); const m = $('toolsMenu'); const willOpen = !m.classList.contains('open'); if (willOpen) openPanelOnly('toolsMenu'); m.classList.toggle('open', willOpen); };
+$('toolsMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('toolsMenu').classList.remove('open'); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.toolsWrap')) $('toolsMenu').classList.remove('open'); });
+$('filterToggle').onclick = (e) => { e.stopPropagation(); const f = $('filterBar'); const willOpen = !f.classList.contains('open'); if (willOpen) openPanelOnly('filterBar'); f.classList.toggle('open', willOpen); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('toolsMenu').classList.remove('open'); $('filterBar').classList.remove('open'); } });
 
 $('chatBtn').onclick = () => { const el = $('chat'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('chat'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };
 $('createToggleBtn').onclick = () => { const el = $('createBar'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('createBar'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };

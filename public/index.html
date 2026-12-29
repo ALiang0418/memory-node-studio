@@ -30,6 +30,10 @@
   .node h3 { margin:0 0 6px; font-size:14px; line-height:1.35; word-break:break-all; }
   .node p { margin:0; font-size:12px; color:#b9c2f2; white-space:pre-wrap; max-height:120px; overflow:hidden; word-break:break-all; }
   .node img, .node video { width:100%; border-radius:8px; margin-top:6px; display:block; }
+  .node audio, .tlClip audio, #lbLeft audio, .cmpCol audio { width:100%; margin-top:6px; display:block; }
+  #audioTrack { display:flex; gap:8px; overflow-x:auto; scrollbar-width:thin; padding:4px 0 2px; align-items:stretch; }
+  #audioTrack .tlClip { width:170px; }
+  .tlAudioLabel { flex:0 0 auto; font-size:11px; color:#8be0c8; writing-mode:vertical-rl; text-align:center; }
   .node.has-img { width:280px; }
   .node .by { margin-top:8px; font-size:11px; color:#7f8cd6; }
   /* 左下角聊天栏 */
@@ -303,8 +307,8 @@
 <div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
 <div id="quickAdd"><div class="qaTitle">在这里放一个节点（Esc 取消）</div></div>
 <div id="empty"><div class="big">✦</div><h2>画布还是空的</h2>
-  <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或双击画布空白处选类型放节点；也可以把图片/文本文件直接拖进来，或截图后 Ctrl+V 粘贴成节点。<br>朋友和 agent 放的东西会实时出现在这里。</p></div>
-<div id="dropHint">松手就放上画布：图片成图片节点，.txt/.md 成笔记节点（草稿，审过再锁）</div>
+  <p>在下面创作对话框说一句想做什么，生成好自动放上画布；<br>或双击画布空白处选类型放节点；也可以把图片/音频/文本文件直接拖进来，或截图后 Ctrl+V 粘贴成节点。<br>朋友和 agent 放的东西会实时出现在这里。</p></div>
+<div id="dropHint">松手就放上画布：图片成图片节点，mp3/wav 等成音频节点，.txt/.md 成笔记节点（草稿，审过再锁）</div>
 <div id="tour" role="dialog" aria-label="新手引导"><h3 id="tourTitle"></h3><p id="tourBody"></p>
   <div class="tourFoot"><span class="tourDots" id="tourDots"></span>
   <button id="tourSkip">跳过</button><button id="tourPrev">上一步</button><button id="tourNext">下一步</button></div></div>
@@ -351,11 +355,11 @@
   <h3>待重跑清单</h3><div class="sub">只标记，不自动生成。重跑前先看分镜卡和报价，点头再花钱。</div>
   <div id="rerunList"></div></div>
 <div id="timeline"><div class="head"><span>时间线</span><b id="tlTotal"></b><span style="color:#7f8cd6">拖片段左右调序（手机点 ◀ ▶），顺序会保存；没排过的按镜号</span></div>
-  <div id="timelineTrack"></div></div>
+  <div id="timelineTrack"></div><div id="audioTrack" title="独立音轨：配音/音乐/音效单独成节点，连到对应分镜/视频，合成时分开查播放与音轨"></div></div>
 <div id="detail">
   <input id="dTitle" placeholder="标题">
   <textarea id="dContent" placeholder="内容"></textarea>
-  <input id="dUrl" placeholder="图片/视频 URL（可选）">
+  <input id="dUrl" placeholder="图片/视频/音频 URL（可选）">
   <label>状态（草稿→待审→已锁/已点头→完成）</label>
   <select id="dStatus">
     <option value="draft">草稿</option><option value="review">待审</option><option value="locked">已锁</option>
@@ -396,12 +400,12 @@
   <div class="row">
     <select id="createType">
       <option value="auto">自动</option><option value="idea">想法</option><option value="script">剧本</option>
-      <option value="storyboard">分镜</option><option value="prompt">提示词</option><option value="asset">资产</option><option value="note">笔记</option>
+      <option value="storyboard">分镜</option><option value="prompt">提示词</option><option value="asset">资产</option><option value="audio">音频</option><option value="note">笔记</option>
     </select>
     <input id="createInput" placeholder="说一句想做什么，生成好自动放上画布…" autocomplete="off">
     <button id="createBtn">生成</button>
   </div>
-  <div id="createHint">选中一个节点再生成，会自动连线「接着做」。参考图/定妆照可直接拖进画布，或截图后 Ctrl+V 粘贴成节点；视频由接入的 agent 生成后自动上画布。</div>
+  <div id="createHint">选中一个节点再生成，会自动连线「接着做」。参考图/定妆照、配音音乐文件可直接拖进画布，或截图后 Ctrl+V 粘贴成节点；音频是独立音轨，拖进来后连到对应分镜/视频；视频由接入的 agent 生成后自动上画布。</div>
 </div>
 
 <div id="join">
@@ -418,12 +422,12 @@
 <script>
 /*__BASE__*/
 const BASE = window.__MEMORY_NODE_BASE__ || '';
-const LABELS = { idea:'想法', script:'剧本', asset:'资产', storyboard:'分镜', prompt:'提示词', video:'视频', image:'图片', note:'笔记' };
+const LABELS = { idea:'想法', script:'剧本', asset:'资产', storyboard:'分镜', prompt:'提示词', video:'视频', image:'图片', audio:'音频', note:'笔记' };
 let token = localStorage.getItem('mn_token') || '';
 let myName = localStorage.getItem('mn_name') || '';
 let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [] };
 const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
-const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video'], label:'图片/视频' } ];
+const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video','audio'], label:'图片/视频/音频' } ];
 let stageFilter = null;
 let searchQuery = '', statusFilter = '', pinFilter = '';
 let multiIds = new Set();
@@ -726,6 +730,22 @@ function renderTimeline() {
       const [moved] = list.splice(from, 1); list.splice(to, 0, moved); saveTimelineOrder(list); };
   });
   $('timelineTrack').querySelectorAll('[data-mv]').forEach(b => { b.onclick = (e) => { e.stopPropagation(); moveTimeline(b.dataset.id, Number(b.dataset.mv)); }; });
+  /* 独立音轨（学 LibTV 配音独立节点、TapNow 音频节点）：配音/音乐/音效不绑视频原声，
+     单独试听、单独连镜头；没连分镜/视频的标出来，合成时别漏音轨 */
+  const audios = canvas.nodes.filter(n => n.type === 'audio').sort(byShot);
+  const linkedShot = (id) => canvas.edges.some(e => {
+    const otherId = e.from === id ? e.to : e.to === id ? e.from : null;
+    const o = otherId && canvas.nodes.find(x => x.id === otherId);
+    return o && ['storyboard','video','script'].includes(o.type);
+  });
+  $('audioTrack').innerHTML = '<span class="tlAudioLabel">独立音轨</span>' + (audios.length ? audios.map(n => `
+    <div class="tlClip" data-alocate="${n.id}" title="点标题定位音频节点"><div class="t">♪ ${esc(n.title)}</div>
+    <div class="d">${Number.isFinite(n.meta && n.meta.seconds) ? n.meta.seconds + '秒 · ' : ''}${STATUS_LABELS[nodeStatus(n)]}${linkedShot(n.id) ? ' · 已连镜头' : ' · ⚠未连镜头'}</div>
+    ${n.url ? `<audio src="${esc(n.url)}" controls preload="none"></audio>` : '<div class="d">还没放音频文件/链接</div>'}</div>`).join('')
+    : '<span style="font-size:12px;color:#7f8cd6">还没有音频节点：把配音/音乐 mp3 拖进画布，或双击空白建音频节点写台词字幕</span>');
+  $('audioTrack').querySelectorAll('[data-alocate]').forEach(el => {
+    el.onclick = (e) => { if (e.target.tagName !== 'AUDIO') locateNode(el.dataset.alocate); };
+  });
 }
 function subjectBase(title) {
   return String(title || '').replace(/v\d+/gi, '').replace(/正面|侧面|背面|三视图|表情|设定|说明|主图|定妆/g, '').replace(/[\s·\-_()（）]/g, '');
@@ -817,6 +837,14 @@ function gateWarning(n) {
   if ((n.type === 'storyboard' || n.type === 'prompt') && !['approved','locked','done'].includes(nodeStatus(n))) {
     return '⚠ 未点头，勿付费生成';
   }
+  if (n.type === 'audio' && nodeStatus(n) !== 'failed') {
+    const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
+    const linked = canvas.edges.some(e => {
+      const o = byId[e.from === n.id ? e.to : e.to === n.id ? e.from : ''];
+      return o && ['storyboard','video','script'].includes(o.type);
+    });
+    if (!linked) return '⚠ 音频未连分镜/视频，合成时容易漏音轨';
+  }
   return '';
 }
 function metaLine(n) {
@@ -854,6 +882,7 @@ function render() {
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
       ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
+      ${n.type === 'audio' && n.url ? `<audio src="${esc(n.url)}" controls preload="none"></audio>` : ''}
       <p>${esc(n.content)}</p>
       ${metaLine(n) ? `<div class="metaLine">${esc(metaLine(n))}</div>` : ''}
       ${gateWarning(n) ? `<div class="gate">${esc(gateWarning(n))}</div>` : ''}
@@ -878,7 +907,8 @@ function openLightbox(id) {
   $('lbPrompt').textContent = [n.content, ...linked.map(p => `【${p.title}】\n${p.content}`)].filter(Boolean).join('\n\n') || '（这个节点还没写生成词）';
   $('lbLeft').innerHTML = n.type === 'video' && n.url
     ? `<video src="${esc(n.url)}" controls autoplay playsinline></video>`
-    : n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:30px">这个节点没有图片</div>';
+    : n.type === 'audio' && n.url ? `<div style="padding:30px 10px"><div style="font-size:40px;text-align:center">♪</div><audio src="${esc(n.url)}" controls autoplay></audio><div style="color:#93a0d8;font-size:12px;margin-top:8px">独立音轨：先试听核时长和台词，再确认已连到对应分镜/视频，合成时分开查播放与音轨。</div></div>`
+    : n.url && n.type !== 'audio' ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:30px">这个节点没有图片/音频文件</div>';
   $('lightbox').classList.add('open');
 }
 function closeLightbox() { $('lightbox').classList.remove('open'); $('lbLeft').innerHTML = ''; }
@@ -901,7 +931,7 @@ function openCompare() {
     .filter(([, k]) => field(a, k) !== field(b, k)).map(([label, k]) => label + '不同（左：' + String(field(a, k)).slice(0, 40) + ' / 右：' + String(field(b, k)).slice(0, 40) + '）');
   $('cmpDiff').textContent = diffs.length ? '两版差异：' + diffs.join('；') + '。一次只改一个变量，选定稿版后把旧版标废/归档，别两版混着引用。' : '两版标题/状态/版本号/模型/内容都一样，可能是重复节点，留一版就行。';
   $('compareCols').innerHTML = list.map(n => `<div class="cmpCol">
-    ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:24px">没有图片</div>'}
+    ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : n.type === 'audio' && n.url ? `<audio src="${esc(n.url)}" controls preload="none"></audio>` : n.url && n.type !== 'audio' ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<div style="color:#93a0d8;padding:24px">没有图片/音频</div>'}
     <h4>${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.assetVersion ? `<span class="verTag">定稿版 ${esc(n.meta.assetVersion)}</span>` : ''}</h4>
     <div style="font-size:12px;color:#93a0d8">${LABELS[n.type] || n.type} · ${esc(n.author)} · 被 ${[...downstreamIds(n.id)].filter(id => id !== n.id).length} 个下游引用${metaLine(n) ? ' · ' + esc(metaLine(n)) : ''}</div>
     <div class="cmpBody">${esc(n.content || '（没写内容）')}</div></div>`).join('');
@@ -924,7 +954,7 @@ function bindNodes() {
       if (now - (el._lastTap || 0) < 350) { ev.preventDefault(); openLightbox(el.dataset.id); }
       el._lastTap = now; }, { passive: false });
     el.addEventListener('pointerdown', (ev) => {
-      if (ev.target.tagName === 'VIDEO') return;
+      if (ev.target.tagName === 'VIDEO' || ev.target.tagName === 'AUDIO') return;
       const id = el.dataset.id;
       if (connectFrom && connectFrom !== id) {
         api('/api/edges', { method: 'POST', body: JSON.stringify({ from: connectFrom, to: id }) }).catch(e => toast(e.message, true));
@@ -1085,7 +1115,7 @@ async function duplicateNode() {
 $('dDuplicate').onclick = duplicateNode;
 /* 建下游（学 TapNow 选中节点右侧 + 建下游、LibTV 从节点拉出下一节点）：
    按流水线顺序推下一类型，新节点草稿起步、自动连线，不继承已锁/已点头 */
-const NEXT_TYPE = { idea:'script', script:'asset', asset:'storyboard', storyboard:'prompt', prompt:'video', image:'video', video:'note', note:'idea' };
+const NEXT_TYPE = { idea:'script', script:'asset', asset:'storyboard', storyboard:'prompt', prompt:'video', image:'video', video:'audio', audio:'note', note:'idea' };
 $('dDownstream').onclick = async () => {
   const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
   const type = NEXT_TYPE[n.type] || 'note';
@@ -1143,6 +1173,15 @@ async function fileToNode(file, pos, idx) {
       content:'拖入/粘贴上画布的参考图，草稿待审：确认是定稿版再改资产节点、编版本号、连到分镜，别混用旧版。',
       url: up.url, status:'draft', ...at }) });
   }
+  if (/^audio\//.test(file.type || '') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(file.name || '')) {
+    if (file.size > DROP_IMG_MAX) throw new Error('「' + file.name + '」超过 5MB，先转 mp3 压小再拖（画布备份会跟着变大）');
+    const dataUrl = await readFileAs(file, 'dataUrl');
+    const up = await api('/api/assets', { method:'POST', body: JSON.stringify({ dataUrl, name: file.name || '拖入音频' }) });
+    return api('/api/nodes', { method:'POST', body: JSON.stringify({
+      type:'audio', title: baseTitle || '拖入的音频',
+      content:'拖入上画布的音频，草稿待审：写清用途（配音/音乐/音效）、对齐镜号、台词/字幕文本；独立音轨，连到对应分镜/视频节点；先试听核时长，合成时分开查播放与音轨，别把试音版当定稿。',
+      url: up.url, status:'draft', ...at }) });
+  }
   if (/\.(txt|md)$/i.test(file.name || '') || /^text\//.test(file.type || '')) {
     if (file.size > DROP_TEXT_MAX) throw new Error('「' + file.name + '」超过 200KB，先拆小再拖');
     const text = await readFileAs(file, 'text');
@@ -1150,7 +1189,7 @@ async function fileToNode(file, pos, idx) {
       type:'note', title: baseTitle || '拖入的文本', content: String(text).slice(0, 20000),
       status:'draft', ...at }) });
   }
-  throw new Error('「' + (file.name || '这个文件') + '」暂时只收图片和 .txt/.md，视频/音频等 agent 生成后自动上画布');
+  throw new Error('「' + (file.name || '这个文件') + '」暂时只收图片、音频（mp3/wav 等）和 .txt/.md，视频等 agent 生成后自动上画布');
 }
 async function handleDroppedFiles(files, pos) {
   const list = [...files]; if (!list.length) return;
@@ -1329,6 +1368,17 @@ function buildPreflight() {
     const w = gateWarning(n);
     if (w) s3.push({ text:`「${n.title}」${w}`, id:n.id });
   }
+  for (const n of canvas.nodes.filter(x => x.type === 'audio')) {
+    const linked = canvas.edges.some(e => {
+      const o = byId[e.from === n.id ? e.to : e.to === n.id ? e.from : ''];
+      return o && ['storyboard','video','script'].includes(o.type);
+    });
+    if (!linked) s3.push({ text:`音频「${n.title}」没连分镜/视频：独立音轨也要连镜头，合成时才不会漏`, id:n.id });
+    if (!n.url && !/台词|字幕|旁白|歌词|音效|音乐|配音/.test(n.content || ''))
+      s3.push({ text:`音频「${n.title}」既没音频文件也没写台词/字幕/用途：先写清再生成或拖文件进来`, id:n.id });
+    if (n.url && !/台词|字幕|旁白|歌词/.test(n.content || '') && /配音|旁白/.test((n.title || '') + (n.content || '')))
+      s3.push({ text:`配音「${n.title}」没附台词/字幕文本：字幕要和配音一一对应，补上再合成`, id:n.id });
+  }
   const failed = canvas.nodes.filter(n => nodeStatus(n) === 'failed');
   if (failed.length) s3.push({ text:`待重跑 ${failed.length} 个（废片）：只改一格只重跑其下游，先查根因别整组重 roll` });
   return [
@@ -1355,7 +1405,7 @@ $('checkBox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'ch
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') $('checkBox').classList.remove('open'); });
 function buildShotTable() {
   const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
-  const rows = canvas.nodes.filter(n => ['storyboard','prompt','image','video'].includes(n.type)).sort(byShot);
+  const rows = canvas.nodes.filter(n => ['storyboard','prompt','image','video','audio'].includes(n.type)).sort(byShot);
   let est = 0, act = 0, secs = 0;
   for (const n of canvas.nodes) { const m = n.meta || {}; if (Number.isFinite(m.estCost)) est += m.estCost; if (Number.isFinite(m.actualCost)) act += m.actualCost; }
   const lines = ['# 分镜 / 预算表', '', `导出时间：${new Date().toLocaleString('zh-CN')} · 节点 ${canvas.nodes.length} · 连线 ${canvas.edges.length}`,
@@ -1375,6 +1425,10 @@ function buildShotTable() {
       issues.push(`- 「${n.title}」没连已锁资产：角色/场景一致性没锚点，生成前先连主体库资产并锁住`);
     if (n.type === 'video' && !upNodes.some(x => x.type === 'storyboard'))
       issues.push(`- 「${n.title}」没连分镜卡：付费前确认卡缺失，先补分镜卡再点头`);
+    if (n.type === 'audio') {
+      const linked = canvas.edges.some(e => { const o = byId[e.from === n.id ? e.to : e.to === n.id ? e.from : '']; return o && ['storyboard','video','script'].includes(o.type); });
+      if (!linked) issues.push(`- 音频「${n.title}」没连分镜/视频：独立音轨也要连镜头，合成时分开查播放与音轨`);
+    }
   }
   lines.push(...(issues.length ? issues : ['- 无：分镜/视频都连了已锁资产（仍需逐镜人工审）']));
   const rerun = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
@@ -1459,8 +1513,8 @@ $('createInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doC
 /* 新手引导（学 LibTV 进画布弹引导、TapNow 教程可跳过可重看）：5 步讲清分区/放节点/锁资产/查找/付费闸门。
    只在本机 localStorage 记看过，不建教程节点污染画布；顶栏「？新手引导」随时重看。 */
 const TOUR_STEPS = [
-  { hi:'pipeline', title:'1/5 先认路：一条流水线从左到右', body:'顶部这条是进度：剧本 → 资产 → 分镜 → 提示词 → 图片/视频，数字是每类有几个、锁了几个，点一下只亮那一类。画布已分区：上面想法剧本、中间分镜和资产提示词、下面资产图。找不到东西先点「看全图 F」。' },
-  { hi:'addNodeBtn', title:'2/5 放东西上画布，三种办法', body:'双击画布空白处选类型放节点；把图片或 .txt/.md 文件直接拖进来、截图后 Ctrl+V 也能成节点（都是草稿，审过再锁）；也可以在下面对话框说一句、或让自己的 agent 经 API 放上来。点节点看详情，双击看大图和生成词。' },
+  { hi:'pipeline', title:'1/5 先认路：一条流水线从左到右', body:'顶部这条是进度：剧本 → 资产 → 分镜 → 提示词 → 图片/视频/音频，数字是每类有几个、锁了几个，点一下只亮那一类。画布已分区：上面想法剧本、中间分镜和资产提示词、下面资产图。找不到东西先点「看全图 F」。' },
+  { hi:'addNodeBtn', title:'2/5 放东西上画布，三种办法', body:'双击画布空白处选类型放节点；把图片、配音/音乐音频或 .txt/.md 文件直接拖进来、截图后 Ctrl+V 也能成节点（都是草稿，审过再锁）；也可以在下面对话框说一句、或让自己的 agent 经 API 放上来。点节点看详情，双击看大图和生成词。' },
   { hi:'subjectBtn', title:'3/5 先锁资产，再谈生成', body:'人物定妆、场景、道具先在「主体库」里锁死并编版本号（如 v2），分镜连上已锁资产再写提示词。节点状态：草稿 → 待审 → 已锁/已点头 → 完成，废片标出来待重跑。没连已锁资产的视频卡会亮黄色警告，别硬生成。' },
   { hi:'searchBox', title:'4/5 找节点和改错', body:'Ctrl+K 搜标题/内容，回车跳到第一个；还能按状态、颜色标记筛选。右下小地图点哪跳哪，F 看全图。改错了 Ctrl+Z 撤销（只撤你自己这台电脑的操作，不动朋友的）。Shift+点或 Shift+拖空白可多选批量打标记。' },
   { hi:'checkBtn', title:'5/5 花钱之前，先过自查', body:'付费生成前点「开工自查」：确认镜头 → 准备资产 → 合成提示词，逐项报缺，只查不改、不花钱。补完再点「导出分镜表」看预算合计。记住：没点头不生成，先小样探针、过关才批量。左下角能和朋友聊天，东西会实时同步。' },

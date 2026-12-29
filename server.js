@@ -32,8 +32,8 @@ const TOKEN_TTL_MS = Number(process.env.TOKEN_TTL_HOURS || 24) * 3600 * 1000;
 const AGENT_TOKEN_TTL_MS = Number(process.env.AGENT_TOKEN_TTL_DAYS || 7) * 24 * 3600 * 1000;
 const MCP_PROTOCOL_VERSION = '2025-06-18'; // 固定版本，升级时在此改并回归测试
 const MCP_APPS_SPEC = '2026-01-26'; // io.modelcontextprotocol/ui 规范版本（固定）
-const NODE_TYPES = ['idea', 'script', 'asset', 'storyboard', 'prompt', 'video', 'image', 'note'];
-const NODE_TYPE_LABELS = { idea: '想法', script: '剧本', asset: '资产', storyboard: '分镜', prompt: '提示词', video: '视频', image: '图片', note: '笔记' };
+const NODE_TYPES = ['idea', 'script', 'asset', 'storyboard', 'prompt', 'video', 'image', 'audio', 'note'];
+const NODE_TYPE_LABELS = { idea: '想法', script: '剧本', asset: '资产', storyboard: '分镜', prompt: '提示词', video: '视频', image: '图片', audio: '音频', note: '笔记' };
 // 流水线状态：草稿→待审→已锁/已点头→完成，废片单列（防没锁资产就批量、没点头就付费）
 const NODE_STATUSES = ['draft', 'review', 'locked', 'approved', 'done', 'failed'];
 function cleanStatus(v) { return NODE_STATUSES.includes(v) ? v : 'draft'; }
@@ -149,7 +149,8 @@ function localCreate(prompt, type) {
   const p = String(prompt || '').trim();
   let t = NODE_TYPES.includes(type) ? type : null;
   if (!t) {
-    if (/分镜|镜头|画面/.test(p)) t = 'storyboard';
+    if (/配音|旁白|音乐|音效|音频|字幕|台词配/.test(p)) t = 'audio';
+    else if (/分镜|镜头|画面/.test(p)) t = 'storyboard';
     else if (/提示词|prompt/i.test(p)) t = 'prompt';
     else if (/剧本|台词|剧情|故事/.test(p)) t = 'script';
     else if (/资产|角色|场景|道具/.test(p)) t = 'asset';
@@ -162,6 +163,7 @@ function localCreate(prompt, type) {
     storyboard: `分镜草稿：${p}\n\n镜1 全景：交代空间与人物位置\n镜2 中景：动作推进\n镜3 特写：情绪落点\n\n（每镜补：景别/构图/运镜/光源/声音/最后一帧）`,
     prompt: `生成提示词草稿：${p}\n\n核心主题：\n人物设定（身份块逐镜重复）：\n氛围画质（摄影机/焦段/光源点名）：\n运镜规则（一镜一主运镜）：\n按秒分镜：\n约束：杜绝美化，保留真实瑕疵；文字后期叠加`,
     asset: `资产需求：${p}\n\n需要：定妆/三视图、场景图、道具图\n锁脸要点：身份块、服装材质、发型逐镜一致`,
+    audio: `音频草稿：${p}\n\n用途（配音/音乐/音效/字幕，四选一写清）：\n对齐镜号/视频节点（连线连过去，独立音轨别绑视频原声）：\n台词/字幕文本（标点控制气口，逐字核对）：\n音色/曲风/声源（五维：曲风节奏变化乐器情绪；音效：声源动作材质空间质感）：\n时长（秒）/音量（配音上层，BGM 压低垫底）：\n（先试听核时长再进合成；音频在画布上≠已进成片，合成时分开查播放与音轨；付费生成前先报价点头）`,
     note: p, image: p, video: p,
   };
   return { type: t, title, content: templates[t] };
@@ -257,7 +259,7 @@ const MCP_TOOLS = [
   { name: 'open_canvas', description: '打开回忆节点创作空间画布（在支持 MCP Apps 的宿主对话内嵌显示）', inputSchema: { type: 'object', properties: {} }, _meta: { ui: { resourceUri: 'ui://memory-node/canvas' } } },
   { name: 'register_agent', description: '登记 agent 并领取独立令牌', inputSchema: { type: 'object', properties: { name: { type: 'string' }, platform: { type: 'string', description: '如 WorkBuddy / ChatGPT / Muse / dsh' } }, required: ['name'] } },
   { name: 'get_canvas', description: '读取画布全部节点、连线、聊天与在线状态', inputSchema: { type: 'object', properties: {} } },
-  { name: 'add_node', description: '往画布放一个节点并署名。type: idea/script/asset/storyboard/prompt/video/image/note；status: draft/review/locked/approved/done/failed（默认 draft）；meta 可带 model/seconds/estCost/actualCost 记模型与花费；图片视频节点填 url 即可在画布播放', inputSchema: { type: 'object', properties: { type: { type: 'string' }, title: { type: 'string' }, content: { type: 'string' }, url: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, status: { type: 'string', enum: NODE_STATUSES }, meta: { type: 'object', properties: { model: { type: 'string' }, seconds: { type: 'number' }, estCost: { type: 'number', description: '预估花费（元）' }, actualCost: { type: 'number', description: '实际花费（元）' } } } }, required: ['title'] } },
+  { name: 'add_node', description: '往画布放一个节点并署名。type: idea/script/asset/storyboard/prompt/video/image/audio/note；status: draft/review/locked/approved/done/failed（默认 draft）；meta 可带 model/seconds/estCost/actualCost 记模型与花费；图片/视频/音频节点填 url 即可在画布播放（音频是独立音轨，连到对应分镜/视频节点）', inputSchema: { type: 'object', properties: { type: { type: 'string' }, title: { type: 'string' }, content: { type: 'string' }, url: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, status: { type: 'string', enum: NODE_STATUSES }, meta: { type: 'object', properties: { model: { type: 'string' }, seconds: { type: 'number' }, estCost: { type: 'number', description: '预估花费（元）' }, actualCost: { type: 'number', description: '实际花费（元）' } } } }, required: ['title'] } },
   { name: 'create_from_prompt', description: '用一句话创作并自动放上画布（文字/想法/剧本/分镜/提示词）', inputSchema: { type: 'object', properties: { prompt: { type: 'string' }, type: { type: 'string' } }, required: ['prompt'] } },
   { name: 'connect_nodes', description: '把两个节点连线', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' } }, required: ['from', 'to'] } },
   { name: 'send_chat', description: '在左下角聊天栏发言', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
@@ -408,7 +410,7 @@ const server = http.createServer(async (req, res) => {
     const assetMatch = url.pathname.match(/^\/assets\/([\w-]+)$/);
     if (req.method === 'GET' && assetMatch) {
       const a = (db.assets || {})[assetMatch[1]];
-      if (!a) return sendJson(res, 404, { error: '图片不存在' });
+      if (!a) return sendJson(res, 404, { error: '素材不存在' });
       res.writeHead(200, { 'Content-Type': a.mime || 'image/png', 'Cache-Control': 'public, max-age=86400' });
       return res.end(Buffer.from(a.data, 'base64'));
     }
@@ -443,9 +445,9 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && url.pathname === '/api/heartbeat') return sendJson(res, 200, heartbeat(actor.name));
       if (req.method === 'POST' && url.pathname === '/api/kick') return sendJson(res, 200, kickMember(actor.name, body.name));
       if (req.method === 'POST' && url.pathname === '/api/assets') {
-        const m = String(body.dataUrl || '').match(/^data:(image\/[\w.+-]+);base64,([A-Za-z0-9+/=]+)$/);
-        if (!m) return sendJson(res, 400, { error: '需要 dataUrl 图片' });
-        if (m[2].length > 8e6) return sendJson(res, 413, { error: '图片太大' });
+        const m = String(body.dataUrl || '').match(/^data:((?:image|audio)\/[\w.+-]+);base64,([A-Za-z0-9+/=]+)$/);
+        if (!m) return sendJson(res, 400, { error: '需要 dataUrl 图片或音频' });
+        if (m[2].length > 8e6) return sendJson(res, 413, { error: '素材太大（约 6MB 上限）' });
         const id = uid(); db.assets = db.assets || {}; db.assets[id] = { mime: m[1], data: m[2], name: String(body.name || '').slice(0, 120) };
         audit(actor.name, 'upload_asset', body.name || id); saveDb();
         return sendJson(res, 201, { id, url: '/assets/' + id });

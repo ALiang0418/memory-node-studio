@@ -213,6 +213,13 @@ async function main() {
     check('拖入图片自托管上传并可取回（/api/assets → /assets/:id 200）', up.status === 201 && !!up.data.url && assetGet && assetGet.status === 200);
     const badUp = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: 'data:text/plain;base64,aGk=' }) });
     check('非图片 dataUrl 上传被拒 400', badUp.status === 400);
+    check('页面含音频/独立音轨（拖入成节点、连镜头、合成别漏音轨）', html.includes('id="audioTrack"') && html.includes('独立音轨') && html.includes("audio:'音频'") && html.includes('音频未连分镜/视频'));
+    const wavHead = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+    const upAudio = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: wavHead, name: '配音试听.wav' }) });
+    const audioGet = upAudio.data.url ? await fetch(BASE + upAudio.data.url) : null;
+    check('拖入音频自托管上传并可取回（audio/wav 200）', upAudio.status === 201 && !!upAudio.data.url && audioGet && audioGet.status === 200 && (audioGet.headers.get('content-type') || '').includes('audio/wav'));
+    const audioNode = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'audio', title: '镜01 配音', content: '用途：配音\n台词/字幕：你好', url: upAudio.data.url, status: 'draft' }) });
+    check('音频节点类型不被降级成笔记', audioNode.status === 201 && audioNode.data.type === 'audio');
 
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;

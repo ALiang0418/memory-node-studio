@@ -248,7 +248,7 @@ async function main() {
     const libApply = await req('/api/library/' + libSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id, x: 10, y: 20 }) });
     check('素材放到别的画布：草稿起步不继承已点头/实际花费', libApply.status === 201 && libApply.data.canvasId === cv.data.id && libApply.data.status === 'draft' && libApply.data.meta.actualCost === null && libApply.data.meta.model === 'Seedance Mini', JSON.stringify(libApply.data));
     const expLib = await req('/api/export', { headers: auth });
-    check('导出备份含素材库', expLib.status === 200 && Array.isArray(expLib.data.library) && expLib.data.library.length === 1 && expLib.data.formatVersion === 3);
+    check('导出备份含素材库', expLib.status === 200 && Array.isArray(expLib.data.library) && expLib.data.library.length === 1 && expLib.data.formatVersion === 4);
     const oldBackup = { ...expLib.data }; delete oldBackup.library;
     const impOld = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldBackup }) });
     const libAfterOld = await req('/api/library', { headers: auth });
@@ -257,13 +257,33 @@ async function main() {
     const libApplyGone = await req('/api/library/' + libSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id }) });
     check('移出素材库后取用 404（画布节点不动）', libDel.status === 200 && libApplyGone.status === 404);
 
+    console.log('[整组模板存取]');
+    check('页面含整组模板（存为整组模板/应用到当前画布/内部连线保留）', html.includes('id="batchTemplate"') && html.includes('存为整组模板') && html.includes('id="templateList"') && html.includes('应用到当前画布') && html.includes('renderTemplates') && html.includes('内部连线保留'));
+    const tplOne = await req('/api/templates', { method: 'POST', headers: auth, body: JSON.stringify({ name: '单个', nodeIds: [n1.data.id] }) });
+    check('整组模板至少2个节点（单个被拒400）', tplOne.status === 400);
+    const tplCross = await req('/api/templates', { method: 'POST', headers: auth, body: JSON.stringify({ name: '跨画布', nodeIds: [n1.data.id, nCv.data.id] }) });
+    check('跨画布节点不能存同一模板400', tplCross.status === 400);
+    const tplSave = await req('/api/templates', { method: 'POST', headers: auth, body: JSON.stringify({ name: '开篇三件套', nodeIds: [n1.data.id, created.data.id, shot.data.id] }) });
+    check('存整组模板（3节点+内部连线，实际花费清零）', tplSave.status === 201 && tplSave.data.nodes.length === 3 && tplSave.data.edges.length >= 1 && tplSave.data.nodes.every(n => n.meta.actualCost === null), JSON.stringify(tplSave.data).slice(0, 300));
+    const tplApply = await req('/api/templates/' + tplSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id, x: 500, y: 500 }) });
+    check('模板应用到别的画布：整组草稿+内部连线重建+相对位置保留', tplApply.status === 201 && tplApply.data.nodes.length === 3 && tplApply.data.nodes.every(n => n.canvasId === cv.data.id && n.status === 'draft') && tplApply.data.edges.length === tplSave.data.edges.length && tplApply.data.nodes.some(n => n.x >= 500), JSON.stringify(tplApply.data).slice(0, 300));
+    const expTpl = await req('/api/export', { headers: auth });
+    check('导出备份含整组模板', expTpl.status === 200 && Array.isArray(expTpl.data.templates) && expTpl.data.templates.length === 1);
+    const oldNoTpl = { ...expTpl.data }; delete oldNoTpl.templates;
+    const impNoTpl = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldNoTpl }) });
+    const tplAfterOld = await req('/api/templates', { headers: auth });
+    check('旧备份（无模板字段）导入不误删模板', impNoTpl.status === 200 && tplAfterOld.data.templates.length === 1);
+    const tplDel = await req('/api/templates/' + tplSave.data.id, { method: 'DELETE', headers: auth });
+    const tplApplyGone = await req('/api/templates/' + tplSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({}) });
+    check('删模板后应用404（画布节点不动）', tplDel.status === 200 && tplApplyGone.status === 404);
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     check('MCP initialize 固定协议版本', init.result && init.result.protocolVersion === '2025-06-18');
     const tools = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = tools.result.tools.map(t => t.name);
-    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library'].every(n => names.includes(n)), names.join(','));
+    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library', 'list_templates', 'save_template', 'apply_template'].every(n => names.includes(n)), names.join(','));
     const openTool = tools.result.tools.find(t => t.name === 'open_canvas');
     check('open_canvas 带 MCP Apps ui 资源', openTool._meta.ui.resourceUri === 'ui://memory-node/canvas');
     const res = await mcp({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://memory-node/canvas' } });

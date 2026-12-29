@@ -509,6 +509,7 @@
   <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
   <button id="batchLibrary" title="把选中的节点一起存入跨画布素材库（快照，原节点不动）">存入素材库</button>
+  <button id="batchTemplate" title="把选中的一组节点连同内部连线存成整组模板，别的画布一键整组应用（学 TapNow Templates）">存为整组模板</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
   <button id="batchClear">取消多选</button>
   <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；已锁/已点头不批量，逐个点头</span></div>
@@ -560,8 +561,11 @@
   <div id="subjectList"></div></div>
 <div id="libraryPanel" class="panel"><div class="panelHead"><h3>素材库 · 跨画布复用</h3><button class="panelClose" data-close="libraryPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">学 TapNow 素材库、LibTV 跨项目复用：节点详情或多选后「存入素材库」，任何画布都能取。放到画布的是副本、草稿起步，不继承已锁/已点头，审过再锁再连线，别混用旧版。</div>
-  <input id="librarySearch" placeholder="搜素材标题/内容/来源画布" autocomplete="off">
-  <div id="libraryList"></div></div>
+  <input id="librarySearch" placeholder="搜素材/模板标题/内容/来源画布" autocomplete="off">
+  <div id="libraryList"></div>
+  <div class="menuGroup" style="margin-top:14px">整组模板 · 一组节点+内部连线一起复用</div>
+  <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
+  <div id="templateList"></div></div>
 <div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
@@ -642,7 +646,7 @@ let token = localStorage.getItem('mn_token') || '';
 let myName = localStorage.getItem('mn_name') || '';
 let currentCanvasId = localStorage.getItem('mn_canvas') || 'main';
 let simpleMode = localStorage.getItem('mn_mode') !== 'full';
-let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [], library: [] };
+let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [], library: [], templates: [] };
 const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
 const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video','audio'], label:'图片/视频/音频' } ];
 let stageFilter = null;
@@ -739,7 +743,7 @@ async function runHistory(dir) {
 }
 async function api(path, opts = {}) {
   if (path === '/api/canvas') path = '/api/canvas?canvas=' + encodeURIComponent(currentCanvasId);
-  if (opts.method === 'POST' && (['/api/nodes','/api/create','/api/messages'].includes(path) || /^\/api\/library\/[\w-]+\/apply$/.test(path)) && opts.body) {
+  if (opts.method === 'POST' && (['/api/nodes','/api/create','/api/messages'].includes(path) || /^\/api\/(library|templates)\/[\w-]+\/apply$/.test(path)) && opts.body) {
     try { const b = JSON.parse(opts.body); if (!b.canvasId) { b.canvasId = currentCanvasId; opts = { ...opts, body: JSON.stringify(b) }; } } catch {}
   }
   const method = (opts.method || 'GET').toUpperCase();
@@ -761,6 +765,10 @@ async function api(path, opts = {}) {
   if (r.ok && !historyBusy) {
     if ((path === '/api/nodes' || path === '/api/create' || /^\/api\/library\/[\w-]+\/apply$/.test(path)) && method === 'POST' && data && data.id)
       recordHistory({ kind:'createNode', node: JSON.parse(JSON.stringify(data)), parentId: path === '/api/create' ? (reqBody && reqBody.parentId) || null : null });
+    else if (/^\/api\/templates\/[\w-]+\/apply$/.test(path) && method === 'POST' && data && Array.isArray(data.nodes)) {
+      for (const n of data.nodes) recordHistory({ kind:'createNode', node: JSON.parse(JSON.stringify(n)), parentId: null });
+      for (const e of (data.edges || [])) recordHistory({ kind:'createEdge', edge: { ...e } });
+    }
     else if (nodeMatch && method === 'DELETE' && beforeNode)
       recordHistory({ kind:'deleteNode', node: beforeNode, origId: beforeNode.id, edges: beforeEdges || [] });
     else if (nodeMatch && method === 'PATCH' && beforeNode && reqBody) {
@@ -1530,7 +1538,39 @@ function renderLibrary() {
     try { await api('/api/library/' + b.dataset.libDel, { method:'DELETE' }); toast('已移出素材库，画布上的节点没动'); }
     catch (e) { toast(e.message, true); }
   }; });
+  renderTemplates(q);
 }
+function renderTemplates(q) {
+  const list = (canvas.templates || []).filter(t => !q || [t.name, t.description, t.sourceCanvasName, t.savedBy, ...(t.nodes || []).map(n => n.title)].join(' ').toLowerCase().includes(q));
+  $('templateList').innerHTML = list.length ? list.map(t => `<div class="subjectCard">
+    <div style="flex:1;min-width:0"><div class="t">${esc(t.name)}<span class="badge badge-draft">整组模板</span></div>
+    <div class="d">${(t.nodes || []).length} 个节点 · ${(t.edges || []).length} 条内部连线 · 来自「${esc(t.sourceCanvasName || '未知画布')}」· ${esc(t.savedBy || '')} 存入<br>${esc((t.nodes || []).map(n => n.title).join(' → ').slice(0, 110))}${t.description ? '<br>' + esc(t.description) : ''}</div>
+    <div class="libActions"><button data-tpl-apply="${t.id}" title="整组加到当前画布，内部连线保留，全部草稿起步">应用到当前画布</button><button data-tpl-del="${t.id}" title="只删模板，不删任何画布上的节点">删除模板</button></div></div></div>`).join('')
+    : '<div class="emptyState">' + ((canvas.templates || []).length ? '没搜到这个模板，换个词试试。' : '还没有整组模板。Shift 多选一组好用的节点（如资产→分镜→提示词），点批量条「存为整组模板」，以后每个画布一键整组套用。') + '</div>';
+  $('templateList').querySelectorAll('[data-tpl-apply]').forEach(b => { b.onclick = async () => {
+    try {
+      const out = await api('/api/templates/' + b.dataset.tplApply + '/apply', { method:'POST', body: JSON.stringify({ x:(innerWidth/2 - pan.x) / zoom - 260, y:(innerHeight/2 - pan.y) / zoom - 160 }) });
+      multiIds = new Set((out.nodes || []).map(n => n.id));
+      $('libraryPanel').classList.remove('open');
+      toast('模板已整组放到当前画布（' + (out.nodes || []).length + ' 节点 ' + (out.edges || []).length + ' 连线，全部草稿）：审过再锁，Ctrl+Z 可整组撤销');
+    } catch (e) { toast(e.message, true); }
+  }; });
+  $('templateList').querySelectorAll('[data-tpl-del]').forEach(b => { b.onclick = async () => {
+    if (!confirm('只删这个模板，不删任何画布上的节点。确定？')) return;
+    try { await api('/api/templates/' + b.dataset.tplDel, { method:'DELETE' }); toast('已删除模板，画布上的节点没动'); }
+    catch (e) { toast(e.message, true); }
+  }; });
+}
+$('batchTemplate').onclick = async () => {
+  const ids = [...multiIds];
+  if (ids.length < 2) { toast('整组模板至少 Shift 选 2 个节点（单个用存入素材库）', true); return; }
+  const name = prompt('给这组模板起个名（' + ids.length + ' 个节点，内部连线一起存）：', '整组模板');
+  if (!name || !name.trim()) return;
+  try {
+    const tpl = await api('/api/templates', { method:'POST', body: JSON.stringify({ name: name.trim(), nodeIds: ids }) });
+    toast('已存为整组模板「' + tpl.name + '」（' + tpl.nodes.length + ' 节点 ' + tpl.edges.length + ' 连线），工具→素材库（L）里应用到别的画布');
+  } catch (e) { toast(e.message, true); }
+};
 async function saveNodeToLibrary(nodeId) {
   const item = await api('/api/library', { method:'POST', body: JSON.stringify({ nodeId }) });
   toast(item.existed ? '素材库里已经有这份一模一样的快照了，没重复存' : '已存入素材库，任何画布点工具→素材库（L）都能取');
@@ -1880,7 +1920,7 @@ function connectEvents() {
   const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token) + '&canvas=' + encodeURIComponent(currentCanvasId));
   eventSource = es;
   es.addEventListener('canvas', (ev) => { if (dragging) return; const next = JSON.parse(ev.data);
-    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
+    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
     canvas = next; render(); });
   es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; renderPresenceOnly(); });
   es.addEventListener('kicked', () => forceLogout('你已被移除出空间'));

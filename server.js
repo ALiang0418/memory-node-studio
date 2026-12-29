@@ -58,7 +58,7 @@ function cleanMeta(meta) {
 }
 
 // ---------- 数据层：JSON + 写队列 + 原子落盘 + .bak ----------
-let db = { canvases: [], nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {}, library: [] };
+let db = { canvases: [], nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {}, library: [], templates: [] };
 const MAIN_CANVAS_ID = 'main';
 function ensureCanvases() {
   if (!Array.isArray(db.canvases) || !db.canvases.length) db.canvases = [{ id: MAIN_CANVAS_ID, name: '主画布', createdAt: now(), author: '系统' }];
@@ -68,6 +68,29 @@ function ensureCanvases() {
   for (const m of db.messages) if (!m.canvasId) m.canvasId = MAIN_CANVAS_ID;
 }
 function ensureLibrary() { if (!Array.isArray(db.library)) db.library = []; return db.library; }
+function ensureTemplates() { if (!Array.isArray(db.templates)) db.templates = []; return db.templates; }
+// 整组模板（学 TapNow Templates：一组节点+内部连线一起存取，应用不替换现有画布）
+function cleanTemplate(t, actor) {
+  const nodesIn = Array.isArray(t && t.nodes) ? t.nodes.slice(0, 100) : [];
+  const keys = new Set();
+  const nodes = nodesIn.map((n, i) => {
+    const key = String((n && n.key) || ('k' + i)).slice(0, 80); keys.add(key);
+    const meta = cleanMeta(n && n.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null;
+    return { key, type: NODE_TYPES.includes(n && n.type) ? n.type : 'note',
+      title: String((n && n.title) || '未命名节点').slice(0, 120), content: String((n && n.content) || '').slice(0, 20000),
+      url: n && n.url ? String(n.url).slice(0, 2000) : '', meta,
+      dx: Number.isFinite(n && n.dx) ? n.dx : (i % 5) * 240, dy: Number.isFinite(n && n.dy) ? n.dy : Math.floor(i / 5) * 200 };
+  });
+  const edges = (Array.isArray(t && t.edges) ? t.edges : []).slice(0, 300)
+    .filter(e => e && keys.has(String(e.fromKey)) && keys.has(String(e.toKey)) && String(e.fromKey) !== String(e.toKey))
+    .map(e => ({ fromKey: String(e.fromKey), toKey: String(e.toKey), label: String(e.label || '').slice(0, 80) }));
+  return { id: String((t && t.id) || uid()), name: String((t && t.name) || '未命名模板').slice(0, 80),
+    description: String((t && t.description) || '').slice(0, 300), nodes, edges,
+    sourceCanvasId: t && t.sourceCanvasId ? String(t.sourceCanvasId).slice(0, 80) : '',
+    sourceCanvasName: t && t.sourceCanvasName ? String(t.sourceCanvasName).slice(0, 60) : '',
+    savedBy: String((t && t.savedBy) || actor || '').slice(0, 60),
+    createdAt: Number.isFinite(t && t.createdAt) ? t.createdAt : now() };
+}
 function cleanLibraryItem(it, actor) {
   const meta = cleanMeta(it && it.meta);
   meta.actualCost = null; meta.protect = false; meta.tlOrder = null; // 复用副本不带实际花费/防删锁/时间线序
@@ -131,7 +154,7 @@ function publicCanvas(canvasId) {
     nodes: db.nodes.filter(n => n.canvasId === cid), edges: db.edges.filter(e => e.canvasId === cid),
     messages: db.messages.filter(m => m.canvasId === cid).slice(-100),
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, lastSeen: a.lastSeen, online: presenceList().includes(a.name), recent: now() - a.lastSeen < 90000 })),
-    online: presenceList(), library: ensureLibrary(),
+    online: presenceList(), library: ensureLibrary(), templates: ensureTemplates(),
   };
 }
 
@@ -340,6 +363,55 @@ function deleteLibrary(actor, itemId) {
   audit(actor, 'delete_library', it.title); saveDb(); broadcastCanvas();
   return { ok: true };
 }
+// 存整组模板：只存选中节点与它们之间的内部连线（连到组外的线不带，防冒充已引用组外资产）
+function saveTemplate(actor, input) {
+  ensureTemplates(); ensureCanvases();
+  const ids = Array.isArray(input && input.nodeIds) ? [...new Set(input.nodeIds.map(String))].slice(0, 100) : [];
+  if (ids.length < 2) throw httpError(400, '整组模板至少选 2 个节点（单个节点用存入素材库）');
+  const nodes = ids.map(id => db.nodes.find(n => n.id === id));
+  if (nodes.some(n => !n)) throw httpError(404, '有节点不存在（可能已被删），刷新后再选');
+  if (new Set(nodes.map(n => n.canvasId)).size > 1) throw httpError(400, '整组模板只能存同一个画布里的节点');
+  const minX = Math.min(...nodes.map(n => n.x || 0)), minY = Math.min(...nodes.map(n => n.y || 0));
+  const idSet = new Set(ids);
+  const src = db.canvases.find(c => c.id === nodes[0].canvasId);
+  const tpl = cleanTemplate({ name: input.name, description: input.description,
+    nodes: nodes.map(n => ({ key: n.id, type: n.type, title: n.title, content: n.content, url: n.url, meta: n.meta, dx: (n.x || 0) - minX, dy: (n.y || 0) - minY })),
+    edges: db.edges.filter(e => idSet.has(e.from) && idSet.has(e.to)).map(e => ({ fromKey: e.from, toKey: e.to, label: e.label })),
+    sourceCanvasId: nodes[0].canvasId, sourceCanvasName: src ? src.name : '', savedBy: actor }, actor);
+  db.templates.unshift(tpl);
+  if (db.templates.length > 200) db.templates = db.templates.slice(0, 200);
+  audit(actor, 'save_template', `${tpl.name}（${tpl.nodes.length} 节点 ${tpl.edges.length} 连线）`); saveDb(); broadcastCanvas();
+  return tpl;
+}
+// 应用模板：整组加到目标画布（不替换现有内容），全部草稿起步，不继承已锁/已点头/实际花费
+function applyTemplate(actor, templateId, input) {
+  ensureTemplates();
+  const tpl = db.templates.find(x => x.id === templateId);
+  if (!tpl) throw httpError(404, '模板不存在（可能已被删除）');
+  const baseX = input && Number.isFinite(input.x) ? input.x : 120;
+  const baseY = input && Number.isFinite(input.y) ? input.y : 120;
+  const idMap = new Map(); const created = [];
+  for (const n of tpl.nodes) {
+    const node = addNode(actor, { type: n.type, title: n.title, content: n.content, url: n.url, status: 'draft',
+      meta: { ...n.meta, actualCost: null, protect: false, tlOrder: null },
+      x: baseX + (n.dx || 0), y: baseY + (n.dy || 0), canvasId: input && input.canvasId });
+    idMap.set(n.key, node.id); created.push(node);
+  }
+  const createdEdges = [];
+  for (const e of tpl.edges) {
+    if (idMap.has(e.fromKey) && idMap.has(e.toKey)) createdEdges.push(connectNodes(actor, idMap.get(e.fromKey), idMap.get(e.toKey), e.label));
+  }
+  audit(actor, 'apply_template', `${tpl.name} -> ${created[0] ? created[0].canvasId : ''}（${created.length} 节点）`); saveDb(); broadcastCanvas();
+  return { templateId: tpl.id, name: tpl.name, nodes: created, edges: createdEdges };
+}
+function deleteTemplate(actor, templateId) {
+  ensureTemplates();
+  const tpl = db.templates.find(x => x.id === templateId);
+  if (!tpl) throw httpError(404, '模板不存在');
+  db.templates = db.templates.filter(x => x.id !== templateId);
+  audit(actor, 'delete_template', tpl.name); saveDb(); broadcastCanvas();
+  return { ok: true };
+}
 // ---------- MCP 工具定义 ----------
 const MCP_TOOLS = [
   { name: 'open_canvas', description: '打开回忆节点创作空间画布（在支持 MCP Apps 的宿主对话内嵌显示）', inputSchema: { type: 'object', properties: {} }, _meta: { ui: { resourceUri: 'ui://memory-node/canvas' } } },
@@ -355,6 +427,9 @@ const MCP_TOOLS = [
   { name: 'list_library', description: '列出跨画布素材库（可复用的角色/场景/提示词等快照）', inputSchema: { type: 'object', properties: {} } },
   { name: 'save_to_library', description: '把一个节点存入跨画布素材库（快照，原节点不动）', inputSchema: { type: 'object', properties: { nodeId: { type: 'string' } }, required: ['nodeId'] } },
   { name: 'apply_library', description: '把素材库里的素材放到指定画布（草稿起步，不继承已锁/已点头，须重新审）', inputSchema: { type: 'object', properties: { itemId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['itemId'] } },
+  { name: 'list_templates', description: '列出整组模板（一组节点+内部连线，可跨画布复用整套流程）', inputSchema: { type: 'object', properties: {} } },
+  { name: 'save_template', description: '把同一画布的多个节点连同内部连线存成整组模板（至少2个，原节点不动）', inputSchema: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, nodeIds: { type: 'array', items: { type: 'string' } } }, required: ['name', 'nodeIds'] } },
+  { name: 'apply_template', description: '把整组模板应用到指定画布（整组新增不替换现有内容，全部草稿起步须重新审）', inputSchema: { type: 'object', properties: { templateId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['templateId'] } },
   { name: 'kick_member', description: '移除成员/agent：作废其全部令牌并断开实时连接（不能移除自己）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
 ];
 function mcpAppHtml(base) {
@@ -399,6 +474,9 @@ async function handleMcp(actor, msg, base) {
         else if (name === 'list_library') result = ensureLibrary();
         else if (name === 'save_to_library') result = saveToLibrary(actor.name, args.nodeId);
         else if (name === 'apply_library') result = applyLibrary(actor.name, args.itemId, args);
+        else if (name === 'list_templates') result = ensureTemplates();
+        else if (name === 'save_template') result = saveTemplate(actor.name, args);
+        else if (name === 'apply_template') result = applyTemplate(actor.name, args.templateId, args);
         else if (name === 'kick_member') result = kickMember(actor.name, args.name);
         else return fail(-32602, `未知工具 ${name}`);
         return reply({ content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result });
@@ -414,7 +492,7 @@ async function handleMcp(actor, msg, base) {
 // ---------- 数据导出 / 导入（防免费档临时文件系统丢数据） ----------
 function exportData() {
   return {
-    app: 'memory-node-studio', formatVersion: 3, exportedAt: new Date().toISOString(), canvases: db.canvases, library: ensureLibrary(),
+    app: 'memory-node-studio', formatVersion: 4, exportedAt: new Date().toISOString(), canvases: db.canvases, library: ensureLibrary(), templates: ensureTemplates(),
     nodes: db.nodes, edges: db.edges, messages: db.messages, assets: db.assets || {},
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, createdAt: a.createdAt })),
     // 不导出 tokens / audit：令牌不进备份文件
@@ -438,6 +516,7 @@ function importData(actor, payload, mode) {
     .map(e => ({ id: String(e.id || uid()), from: e.from, to: e.to, label: String(e.label || '').slice(0, 80), author: String(e.author || actor), createdAt: Number.isFinite(e.createdAt) ? e.createdAt : now(), canvasId: String(e.canvasId || (nodes.find(n => n.id === e.from) || {}).canvasId || MAIN_CANVAS_ID) }));
   const messages = Array.isArray(data.messages) ? data.messages.slice(-500).map(m => ({ id: String(m.id || uid()), author: String(m.author || actor).slice(0,60), text: String(m.text || '').slice(0,2000), at: Number.isFinite(m.at) ? m.at : now(), canvasId: String(m.canvasId || MAIN_CANVAS_ID) })) : [];
   const importedLibrary = Array.isArray(data.library) ? data.library.slice(0, 500).map(it => cleanLibraryItem(it, actor)) : null;
+  const importedTemplates = Array.isArray(data.templates) ? data.templates.slice(0, 200).map(t => cleanTemplate(t, actor)).filter(t => t.nodes.length >= 2) : null;
   const importedCanvases = Array.isArray(data.canvases) ? data.canvases.filter(c => c && c.id).map(c => ({ id: String(c.id), name: String(c.name || '画布').slice(0, 60), createdAt: Number.isFinite(c.createdAt) ? c.createdAt : now(), author: String(c.author || actor).slice(0, 60) })) : null;
   if (mode === 'merge') {
     if (importedCanvases) for (const c of importedCanvases) if (!db.canvases.find(x => x.id === c.id)) db.canvases.push(c);
@@ -447,6 +526,7 @@ function importData(actor, payload, mode) {
     const edgeKey = new Set(db.edges.map(e => e.from + '>' + e.to));
     db.edges.push(...edges.filter(e => !edgeKey.has(e.from + '>' + e.to)));
     if (importedLibrary) { ensureLibrary(); const haveLib = new Set(db.library.map(x => x.id)); db.library.push(...importedLibrary.filter(x => !haveLib.has(x.id))); }
+    if (importedTemplates) { ensureTemplates(); const haveTpl = new Set(db.templates.map(x => x.id)); db.templates.push(...importedTemplates.filter(x => !haveTpl.has(x.id))); }
     audit(actor, 'import_merge', `+${added.length} 节点`);
     saveDb(); broadcastCanvas();
     return { ok: true, mode, addedNodes: added.length, totalNodes: db.nodes.length };
@@ -459,6 +539,7 @@ function importData(actor, payload, mode) {
   }
   ensureCanvases();
   if (importedLibrary) db.library = importedLibrary; // 旧备份没素材库字段时保留现有素材，不误删
+  if (importedTemplates) db.templates = importedTemplates; // 旧备份没模板字段时保留现有模板
   if (data.assets && typeof data.assets === 'object') db.assets = { ...(db.assets || {}), ...data.assets };
   audit(actor, 'import_replace', `${nodes.length} 节点`);
   saveDb(); broadcastCanvas();
@@ -491,7 +572,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(mcpAppHtml(url.pathname === '/mcp-app.html' ? base : ''));
     }
     if (req.method === 'GET' && url.pathname === '/health') {
-      ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), library: ensureLibrary().length, mcpAppsSpec: MCP_APPS_SPEC });
+      ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), library: ensureLibrary().length, templates: ensureTemplates().length, mcpAppsSpec: MCP_APPS_SPEC });
     }
     // 邀请码换短时令牌（限流）
     if (req.method === 'POST' && url.pathname === '/api/join') {
@@ -539,6 +620,12 @@ const server = http.createServer(async (req, res) => {
       if (libApply && req.method === 'POST') return sendJson(res, 201, applyLibrary(actor.name, libApply[1], body));
       const libMatch = url.pathname.match(/^\/api\/library\/([\w-]+)$/);
       if (libMatch && req.method === 'DELETE') return sendJson(res, 200, deleteLibrary(actor.name, libMatch[1]));
+      if (req.method === 'GET' && url.pathname === '/api/templates') return sendJson(res, 200, { templates: ensureTemplates() });
+      if (req.method === 'POST' && url.pathname === '/api/templates') return sendJson(res, 201, saveTemplate(actor.name, body));
+      const tplApply = url.pathname.match(/^\/api\/templates\/([\w-]+)\/apply$/);
+      if (tplApply && req.method === 'POST') return sendJson(res, 201, applyTemplate(actor.name, tplApply[1], body));
+      const tplMatch = url.pathname.match(/^\/api\/templates\/([\w-]+)$/);
+      if (tplMatch && req.method === 'DELETE') return sendJson(res, 200, deleteTemplate(actor.name, tplMatch[1]));
       if (req.method === 'GET' && url.pathname === '/api/audit') return sendJson(res, 200, { audit: db.audit.slice(-200) });
       if (req.method === 'GET' && url.pathname === '/api/export') {
         audit(actor.name, 'export', `${db.nodes.length} 节点`); saveDb();

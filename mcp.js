@@ -29,6 +29,12 @@ const TOOLS = [
   { name: 'connect_nodes', description: '把两个节点连线', inputSchema: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, label: { type: 'string' } }, required: ['from', 'to'] } },
   { name: 'send_chat', description: '在左下角聊天栏发言', inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
   { name: 'heartbeat', description: 'agent 报到，刷新在线状态', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_library', description: '列出跨画布素材库快照', inputSchema: { type: 'object', properties: {} } },
+  { name: 'save_to_library', description: '把一个节点存入跨画布素材库（快照，原节点不动）', inputSchema: { type: 'object', properties: { nodeId: { type: 'string' } }, required: ['nodeId'] } },
+  { name: 'apply_library', description: '把素材放到指定画布（草稿起步，不继承已锁/已点头）', inputSchema: { type: 'object', properties: { itemId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['itemId'] } },
+  { name: 'list_templates', description: '列出整组模板（一组节点+内部连线）', inputSchema: { type: 'object', properties: {} } },
+  { name: 'save_template', description: '把同一画布多个节点连同内部连线存成整组模板（至少2个）', inputSchema: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, nodeIds: { type: 'array', items: { type: 'string' } } }, required: ['name', 'nodeIds'] } },
+  { name: 'apply_template', description: '把整组模板应用到指定画布（整组新增，全部草稿起步）', inputSchema: { type: 'object', properties: { templateId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['templateId'] } },
   { name: 'kick_member', description: '移除成员/agent：作废其全部令牌并断开实时连接（不能移除自己）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
 ];
 
@@ -56,6 +62,12 @@ async function callTool(name, args = {}) {
     case 'connect_nodes': return rest('/api/edges', { method: 'POST', body: JSON.stringify(args) });
     case 'send_chat': return rest('/api/messages', { method: 'POST', body: JSON.stringify({ text: args.text }) });
     case 'heartbeat': return rest('/api/heartbeat', { method: 'POST', body: '{}' });
+    case 'list_library': return (await rest('/api/library')).library;
+    case 'save_to_library': return rest('/api/library', { method: 'POST', body: JSON.stringify({ nodeId: args.nodeId }) });
+    case 'apply_library': return rest('/api/library/' + args.itemId + '/apply', { method: 'POST', body: JSON.stringify(args) });
+    case 'list_templates': return (await rest('/api/templates')).templates;
+    case 'save_template': return rest('/api/templates', { method: 'POST', body: JSON.stringify(args) });
+    case 'apply_template': return rest('/api/templates/' + args.templateId + '/apply', { method: 'POST', body: JSON.stringify(args) });
     case 'kick_member': return rest('/api/kick', { method: 'POST', body: JSON.stringify({ name: args.name }) });
     default: throw new Error('未知工具 ' + name);
   }

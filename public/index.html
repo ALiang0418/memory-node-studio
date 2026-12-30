@@ -230,7 +230,7 @@
   .shotCell .t { cursor:zoom-in; } .shotCell:hover { border-color:var(--hairline); }
   #lbNav { display:none; gap:6px; align-items:center; flex-wrap:wrap; margin-top:12px; } #lbNav.open { display:flex; } #lbCount { font-size:12px; color:var(--label-3); }
   #lbFailToggle.armed { background:#4a1620; color:#ffb3b3; border-color:#c04a4a; font-weight:700; }
-  #lbFailReasonRow { display:none; flex-basis:100%; gap:6px; flex-wrap:wrap; align-items:center; } #lbFailReasonRow.open { display:flex; } #lbFailReason { flex:1; min-width:180px; } .failChip { font-size:12px; padding:4px 10px; } .failReasonLine { color:#ffb3b3; font-size:12px; line-height:1.6; margin-top:4px; } #lbReviewHint { flex-basis:100%; font-size:12px; color:var(--label-3); line-height:1.5; }
+  #lbFailReasonRow { display:none; flex-basis:100%; gap:6px; flex-wrap:wrap; align-items:center; } #lbFailReasonRow.open { display:flex; } #lbFailReason { flex:1; min-width:180px; } .failChip { font-size:12px; padding:4px 10px; } .failStats { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; } .failStats button { font-size:12px; padding:4px 10px; } .failStats button.on { outline:2px solid #ffb3b3; } .failReasonLine { color:#ffb3b3; font-size:12px; line-height:1.6; margin-top:4px; } #lbReviewHint { flex-basis:100%; font-size:12px; color:var(--label-3); line-height:1.5; }
   .shotCell .t { font-size:12px; font-weight:700; line-height:1.4; word-break:break-all; }
   .shotCell .row { display:flex; gap:6px; margin-top:8px; }
   .shotCell button { padding:4px 9px; font-size:12px; }
@@ -1047,14 +1047,38 @@ function renderGrid() {
     </div>`).join('') : '<div class="sub">还没有分镜/图片节点。</div>';
   bindCellButtons($('shotGrid'));
 }
+const FAIL_CATS = [
+  { key:'穿帮', words:['穿帮','漂移','不一致的道具','多出','少了','位置变'] },
+  { key:'变脸/不一致', words:['变脸','不一致','换脸','发型变','服装变','年龄变'] },
+  { key:'动作错', words:['动作错','动作','手势','走路','敲键盘'] },
+  { key:'画面糊/假', words:['画面糊','画面假','糊','假','畸形','水印'] },
+  { key:'声音错', words:['声音错','声音','配音','音效','台词错'] },
+];
+function failCategory(n) {
+  const r = ((n.meta && n.meta.failReason) || '').trim();
+  if (!r) return '未填原因';
+  for (const c of FAIL_CATS) if (c.words.some(w => r.includes(w))) return c.key;
+  return '其他';
+}
+function failReasonStats(list) {
+  const counts = {};
+  for (const n of list) counts[failCategory(n)] = (counts[failCategory(n)] || 0) + 1;
+  return Object.entries(counts).sort((a,b) => b[1]-a[1]);
+}
+let rerunFilter = '';
 function renderRerun() {
-  const list = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
-  $('rerunList').innerHTML = list.length ? list.map(n => `
+  const all = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
+  const stats = failReasonStats(all);
+  if (rerunFilter && !stats.some(([k]) => k === rerunFilter)) rerunFilter = '';
+  const list = rerunFilter ? all.filter(n => failCategory(n) === rerunFilter) : all;
+  const statsHtml = all.length ? `<div class="sub">废片原因分类统计（点一类只看这类，再点看全部）：哪类最多，先查那类根因，别逐个重 roll。</div><div class="failStats">${stats.map(([k,c]) => `<button data-failcat="${esc(k)}" class="${rerunFilter===k?'on':''}">${esc(k)} ${c}</button>`).join('')}</div>` : '';
+  $('rerunList').innerHTML = statsHtml + (list.length ? list.map(n => `
     <div class="subjectCard"><div><div class="t">${esc(n.title)}<span class="badge badge-failed">废片</span></div>
     <div class="d">${LABELS[n.type] || n.type}${metaLine(n) ? ' · ' + esc(metaLine(n)) : ''}</div>
     <div class="failReasonLine">废片原因：${esc((n.meta && n.meta.failReason) || '未填——重跑前先补一句为什么废，别整组重 roll')}</div>
     <div class="row" style="display:flex;gap:6px;margin-top:6px"><button data-locate="${n.id}">定位</button><button data-failreason="${n.id}">改原因</button><button data-unfail="${n.id}">取消重跑</button></div></div></div>`).join('')
-    : '<div class="emptyState">清单是空的，没有废片，好事。</div>';
+    : '<div class="emptyState">清单是空的，没有废片，好事。</div>');
+  $('rerunList').querySelectorAll('[data-failcat]').forEach(el => { el.onclick = () => { rerunFilter = rerunFilter === el.dataset.failcat ? '' : el.dataset.failcat; renderRerun(); }; });
   bindCellButtons($('rerunList'));
 }
 async function setNodeStatus(id, status, metaPatch) {
@@ -1850,7 +1874,7 @@ function buildPreflight() {
       s3.push({ text:`配音「${n.title}」没附台词/字幕文本：字幕要和配音一一对应，补上再合成`, id:n.id });
   }
   const failed = canvas.nodes.filter(n => nodeStatus(n) === 'failed');
-  if (failed.length) { const noReason = failed.filter(n => !(n.meta && n.meta.failReason)).length; s3.push({ text:`待重跑 ${failed.length} 个（废片）${noReason ? '，其中 ' + noReason + ' 个没填废片原因' : ''}：只改一格只重跑其下游，先看原因查根因别整组重 roll` }); }
+  if (failed.length) { const noReason = failed.filter(n => !(n.meta && n.meta.failReason)).length; const top = failReasonStats(failed)[0]; s3.push({ text:`待重跑 ${failed.length} 个（废片）${noReason ? '，其中 ' + noReason + ' 个没填废片原因' : ''}${top ? '，最多一类是「' + top[0] + '」' + top[1] + ' 个，先查这类根因' : ''}：只改一格只重跑其下游，别整组重 roll` }); }
   return [
     { title:'第一步 · 确认镜头', hint:'逐行看镜号/景别/时长/动作/情绪/场景/运镜/光源/最后一帧', items:s1 },
     { title:'第二步 · 准备资产', hint:'角色三视图/场景同图/道具卡锁版，每个镜头都连线引用已锁资产', items:s2 },
@@ -1902,7 +1926,7 @@ function buildShotTable() {
   }
   lines.push(...(issues.length ? issues : ['- 无：分镜/视频都连了已锁资产（仍需逐镜人工审）']));
   const rerun = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
-  lines.push('', '## 待重跑清单（只标记，不自动生成）', ...(rerun.length ? rerun.map(n => `- ${n.title}（${LABELS[n.type] || n.type}）：废片原因 ${(n.meta && n.meta.failReason) || '未填——重跑前先补'}`) : ['- 无']));
+  lines.push('', '## 待重跑清单（只标记，不自动生成）', ...(rerun.length ? ['- 废片原因分类统计：' + failReasonStats(rerun).map(([k,c]) => k + ' ' + c + ' 个').join('、') + '（先查最多一类的根因）', ...rerun.map(n => `- ${n.title}（${LABELS[n.type] || n.type}）：废片原因 ${(n.meta && n.meta.failReason) || '未填——重跑前先补'}`)] : ['- 无']));
   lines.push('', '## 提示词四段式自查（学自 TapTV 公开作品结构，自有表述）',
     '- 主体+动作：谁在动、怎样动，先写清；参考图锁脸，不靠纯文字描述长相',
     '- 环境+光线：光源点名+时段，唯一主光写清',

@@ -236,6 +236,7 @@ async function main() {
     const failLib = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: failNode.data.id }) });
     check('废片存入素材库不带废片原因（副本别继承）', failLib.status === 201 && failLib.data.meta.failReason === '', JSON.stringify(failLib.data));
     await req('/api/library/' + failLib.data.id, { method: 'DELETE', headers: auth });
+    check('页面含废片原因分类统计（点类别筛选/自查报最多一类/导出带统计）', html.includes('failReasonStats') && html.includes('data-failcat') && html.includes('废片原因分类统计') && html.includes('最多一类是'));
     check('页面含手机底部抽屉下滑收起（贴底/把手/滑过72px收起，桌面不生效）', html.includes('手机端底部抽屉') && html.includes('closeSheet') && html.includes('sheetDy > 72') && html.includes('innerWidth > 860') && html.includes('72dvh'));
     check('页面含音频/独立音轨（拖入成节点、连镜头、合成别漏音轨）', html.includes('id="audioTrack"') && html.includes('独立音轨') && html.includes("audio:'音频'") && html.includes('音频未连分镜/视频'));
     const wavHead = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';

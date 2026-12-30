@@ -533,6 +533,7 @@
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
   <button id="batchLibrary" title="把选中的节点一起存入跨画布素材库（快照，原节点不动）">存入素材库</button>
   <button id="batchTemplate" title="把选中的一组节点连同内部连线存成整组模板，别的画布一键整组应用（学 TapNow Templates）">存为整组模板</button>
+  <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
   <button id="batchClear">取消多选</button>
   <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；已锁/已点头不批量，逐个点头</span></div>
@@ -1319,6 +1320,7 @@ function renderBatchBar() {
   bar.style.display = multiIds.size ? 'flex' : 'none';
   $('batchCount').textContent = '已多选 ' + multiIds.size + ' 个';
   const cmp = $('batchCompare'); if (cmp) cmp.disabled = multiIds.size !== 2;
+  const dl = $('batchDownload'); if (dl) { const c = downloadableSelected().length; dl.disabled = !c; dl.textContent = c ? '批量下载源文件（' + c + '）' : '批量下载源文件'; }
 }
 function openCompare() {
   const list = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
@@ -1828,6 +1830,25 @@ $('statusFilter').onchange = (e) => { statusFilter = e.target.value; render(); }
 $('pinFilter').onchange = (e) => { pinFilter = e.target.value; render(); };
 $('batchClear').onclick = () => { multiIds.clear(); render(); };
 $('batchCompare').onclick = openCompare;
+/* 批量下载源文件（学 TapNow 多选 Download all、LibTV 资产卡下载本地备份）：只下本站 /assets/ 自托管文件，逐个触发并按节点标题命名；外链跳过，防点击跳走画布 */
+function downloadableSelected() {
+  const seen = new Set(), out = [];
+  for (const id of multiIds) { const n = canvas.nodes.find(x => x.id === id);
+    if (!n || !n.url || !/^\/assets\/[\w-]+$/.test(n.url) || seen.has(n.url)) continue;
+    seen.add(n.url); out.push(n); }
+  return out;
+}
+$('batchDownload').onclick = () => {
+  const list = downloadableSelected();
+  const skipped = [...multiIds].length - list.length;
+  if (!list.length) { toast('选中的节点里没有本站自托管的图片/视频/音频源文件（外链不直接下，防跳走画布）', true); return; }
+  list.forEach((n, i) => setTimeout(() => {
+    const a = document.createElement('a');
+    a.href = n.url + '?download=1&name=' + encodeURIComponent(String(n.title || '素材').slice(0, 60));
+    document.body.appendChild(a); a.click(); a.remove();
+  }, i * 400));
+  toast('正在逐个下载 ' + list.length + ' 个源文件到电脑（浏览器若拦多文件下载，点地址栏允许）' + (skipped ? '；' + skipped + ' 个没源文件/外链/重复已跳过' : ''));
+};
 $('cmpClose').onclick = closeCompare;
 $('compareBox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'compareBox') closeCompare(); });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeCompare(); });

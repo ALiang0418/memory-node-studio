@@ -658,7 +658,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && assetMatch) {
       const a = (db.assets || {})[assetMatch[1]];
       if (!a) return sendJson(res, 404, { error: '素材不存在' });
-      res.writeHead(200, { 'Content-Type': a.mime || 'image/png', 'Cache-Control': 'public, max-age=86400' });
+      const headers = { 'Content-Type': a.mime || 'image/png', 'Cache-Control': 'public, max-age=86400' };
+      if (url.searchParams.get('download') === '1') {
+        const ext = { 'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','image/gif':'.gif','audio/wav':'.wav','audio/x-wav':'.wav','audio/mpeg':'.mp3','audio/ogg':'.ogg','audio/mp4':'.m4a','audio/webm':'.webm','video/mp4':'.mp4','video/webm':'.webm' }[a.mime] || '';
+        let fname = String(url.searchParams.get('name') || a.name || assetMatch[1]).replace(/[\\/\u0000-\u001f"<>|:*?]/g, '_').trim().slice(0, 80) || assetMatch[1];
+        if (ext && !fname.toLowerCase().endsWith(ext)) fname += ext;
+        headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(fname)}`;
+        headers['Cache-Control'] = 'private, no-store';
+      }
+      res.writeHead(200, headers);
       return res.end(Buffer.from(a.data, 'base64'));
     }
     // 以下 REST 均需鉴权

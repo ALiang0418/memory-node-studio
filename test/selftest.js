@@ -228,6 +228,9 @@ async function main() {
     check('拖入图片自托管上传并可取回（/api/assets → /assets/:id 200）', up.status === 201 && !!up.data.url && assetGet && assetGet.status === 200);
     const badUp = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: 'data:text/plain;base64,aGk=' }) });
     check('非图片 dataUrl 上传被拒 400', badUp.status === 400);
+    check('页面含批量下载源文件（多选逐个下本站文件，外链跳过防跳走画布）', html.includes('id="batchDownload"') && html.includes('downloadableSelected') && html.includes('批量下载源文件') && html.includes('外链跳过'));
+    const dlGet = up.data.url ? await fetch(BASE + up.data.url + '?download=1&name=' + encodeURIComponent('主角定妆/正脸')) : null;
+    check('源文件下载带附件头与清洗后文件名（斜杠换下划线、补扩展名）', !!dlGet && dlGet.status === 200 && decodeURIComponent(dlGet.headers.get('content-disposition') || '').includes('attachment') && decodeURIComponent(dlGet.headers.get('content-disposition') || '').includes('主角定妆_正脸.png'), dlGet && dlGet.headers.get('content-disposition'));
     check('页面含宫格单格放大预览/上一格下一格/回宫格（逐格审不用反复定位）', html.includes('data-preview') && html.includes('放大预览') && html.includes('id="lbPrev"') && html.includes('id="lbNext"') && html.includes('回宫格') && html.includes('lbStep'));
     check('页面含预览内标废/取消重跑（点两次确认防误触，只标问题这一格）', html.includes('id="lbFailToggle"') && html.includes('lbFailArmed') && html.includes('再点一次确认标废') && html.includes('只标问题这一格') && html.includes('disarmLbFail'));
     check('页面含标废附原因（预览填原因+快捷词/待重跑清单改原因/详情字段/导出带原因）', html.includes('id="lbFailReason"') && html.includes('data-failchip') && html.includes('data-failreason') && html.includes('id="dFailReason"') && html.includes('废片原因') && html.includes('没填废片原因'));

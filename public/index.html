@@ -604,7 +604,7 @@
   <input id="librarySearch" placeholder="搜素材/主体包/模板标题/内容/来源画布" autocomplete="off">
   <div id="libraryList"></div>
   <div class="menuGroup" style="margin-top:14px">主体参考包 · 同一主体多张参考整包引用</div>
-  <div class="sub">学 TapNow Elements、LibTV 身份与服装拆分：Shift 多选同一角色的定脸/三视图/服装/场景等参考，点批量条「存为主体参考包」，每张自动标角色；生成前「复制 @引用清单」贴进提示词或发给 agent，整包引用别逐张凑，换装只换服装那张、定脸那张全程不变。应用到画布全部草稿起步须重新审。自动标错角色不用整包重存：在下面逐张改角色、用 ← → 排序（定脸放前面）、✕ 移除单张，也能改名和「必须保留」；新参考不用重存整包：先在画布 Shift 多选，再打开这里点对应包的「把当前多选加入此包」，已在包里的自动跳过；改完 @引用清单自动更新。</div>
+  <div class="sub">学 TapNow Elements、LibTV 身份与服装拆分：Shift 多选同一角色的定脸/三视图/服装/场景等参考，点批量条「存为主体参考包」，每张自动标角色；生成前「复制 @引用清单」贴进提示词或发给 agent，整包引用别逐张凑，换装只换服装那张、定脸那张全程不变。应用到画布全部草稿起步须重新审。自动标错角色不用整包重存：在下面逐张改角色、用 ← → 排序（定脸放前面）、✕ 移除单张，也能改名和「必须保留」；新参考不用重存整包：电脑 Shift 多选、或手机点选单个节点（不用 Shift），再打开这里点对应包的「把选中节点加入此包」，已在包里的自动跳过；手机也能点选一个节点先「用选中节点新建主体参考包」，之后逐个点选追加。改完 @引用清单自动更新。</div>
   <div id="elementList"></div>
   <div class="menuGroup" style="margin-top:14px">整组模板 · 一组节点+内部连线一起复用</div>
   <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
@@ -1691,14 +1691,23 @@ async function patchElement(el, patch, okMsg) {
     return out;
   } catch (e) { toast(e.message, true); renderLibrary(); return null; }
 }
+function elementAddIds() {
+  const inCanvas = id => (canvas.nodes || []).some(n => n.id === id);
+  if (multiIds.size) return [...multiIds].filter(inCanvas);
+  return selectedId && inCanvas(selectedId) ? [selectedId] : [];
+}
 function renderElements(q) {
+  const addIds = elementAddIds();
+  const addLabel = multiIds.size ? '把当前多选加入此包（' + addIds.length + '）' : (addIds.length ? '把选中节点加入此包（1）' : '把选中节点加入此包（先选节点）');
+  const singleNode = !multiIds.size && addIds.length === 1 ? (canvas.nodes || []).find(n => n.id === addIds[0]) : null;
+  const createSingle = singleNode ? `<div class="libActions" style="margin-bottom:8px"><button data-el-create-single title="手机不用 Shift：用当前点选的这一个节点先建包，之后逐个点选追加参考">用选中节点新建主体参考包（${esc(String(singleNode.title).slice(0, 18))}）</button></div>` : '';
   const list = (canvas.elements || []).filter(el => !q || [el.name, el.preserve, el.sourceCanvasName, el.savedBy, ...(el.refs || []).map(r => r.title + ' ' + r.role)].join(' ').toLowerCase().includes(q));
-  $('elementList').innerHTML = list.length ? list.map(el => `<div class="subjectCard">
+  $('elementList').innerHTML = createSingle + (list.length ? list.map(el => `<div class="subjectCard">
     <div style="flex:1;min-width:0"><div class="t">@${esc(el.name)}<span class="badge badge-draft">主体参考包</span></div>
     <div class="d">${(el.refs || []).length} 张参考 · 来自「${esc(el.sourceCanvasName || '未知画布')}」· ${esc(el.savedBy || '')} 存入${el.updatedBy ? ' · ' + esc(el.updatedBy) + ' 改过' : ''}${el.preserve ? '<br>必须保留：' + esc(el.preserve) : ''}<br>逐张改角色、← → 排序（定脸放前面）、✕ 移除单张；原画布节点不动。</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${(el.refs || []).map((r, ri) => `<span class="elRef">${r.url && r.type !== 'audio' && r.type !== 'video' ? `<img src="${esc(r.url)}" alt="" loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:cover;border-radius:10px;display:block;margin:0 auto">` : `<span style="display:block;width:56px;height:56px;line-height:56px;border-radius:10px;background:rgba(255,255,255,.08);margin:0 auto">${esc(LABELS[r.type] || r.type)}</span>`}<span style="font-size:11px;color:#93a0d8;display:block;min-height:28px">${ri + 1}. ${esc(String(r.title).slice(0, 16))}</span><select data-el-role="${el.id}" data-ref-idx="${ri}" title="这张参考的角色，标错就改这里">${ELEMENT_ROLES.map(role => `<option value="${role}"${role === r.role ? ' selected' : ''}>${role}</option>`).join('')}</select><span class="elRefBtns"><button data-el-move="${el.id}" data-ref-idx="${ri}" data-dir="-1" ${ri === 0 ? 'disabled' : ''} title="往前挪一位">←</button><button data-el-move="${el.id}" data-ref-idx="${ri}" data-dir="1" ${ri === (el.refs || []).length - 1 ? 'disabled' : ''} title="往后挪一位">→</button><button data-el-refdel="${el.id}" data-ref-idx="${ri}" title="只从参考包移除这一张，不删画布节点">✕</button></span></span>`).join('')}</div>
-    <div class="libActions"><button data-el-copy="${el.id}" title="复制 @引用清单，贴进提示词或发给 agent 整包引用">复制 @引用清单</button><button data-el-addselected="${el.id}" title="先在画布 Shift 多选新参考，再点这里加入此包，不用整包重存">把当前多选加入此包（${multiIds.size}）</button><button data-el-edit="${el.id}" title="改主体名和必须保留的细节">改名/必须保留</button><button data-el-apply="${el.id}" title="汇总节点+各参考按角色连线放到当前画布，全部草稿起步">放到当前画布</button><button data-el-del="${el.id}" title="只删参考包，不删任何画布上的节点">删除参考包</button></div></div></div>`).join('')
-    : '<div class="emptyState">' + ((canvas.elements || []).length ? '没搜到这个主体参考包，换个词试试。' : '还没有主体参考包。Shift 多选同一角色的定脸/三视图/服装等参考，点批量条「存为主体参考包」，以后每镜整包 @引用，脸和衣服分开锁不容易变脸。') + '</div>';
+    <div class="libActions"><button data-el-copy="${el.id}" title="复制 @引用清单，贴进提示词或发给 agent 整包引用">复制 @引用清单</button><button data-el-addselected="${el.id}" title="电脑 Shift 多选、或手机点选单个节点后，再点这里加入此包，不用整包重存">${addLabel}</button><button data-el-edit="${el.id}" title="改主体名和必须保留的细节">改名/必须保留</button><button data-el-apply="${el.id}" title="汇总节点+各参考按角色连线放到当前画布，全部草稿起步">放到当前画布</button><button data-el-del="${el.id}" title="只删参考包，不删任何画布上的节点">删除参考包</button></div></div></div>`).join('')
+    : '<div class="emptyState">' + ((canvas.elements || []).length ? '没搜到这个主体参考包，换个词试试。' : '还没有主体参考包。电脑 Shift 多选同一角色的定脸/三视图/服装等参考点批量条「存为主体参考包」；手机点选一个节点打开这里，用选中节点先建包再逐个追加。以后每镜整包 @引用，脸和衣服分开锁不容易变脸。') + '</div>');
   const refsPayload = (el, refs) => ({ refs: refs.map(r => ({ id: r.id, role: r.role })) });
   $('elementList').querySelectorAll('[data-el-role]').forEach(sel => { sel.onchange = async () => {
     const el = (canvas.elements || []).find(x => x.id === sel.dataset.elRole); if (!el) return;
@@ -1729,12 +1738,26 @@ function renderElements(q) {
     if (preserve === null) return;
     await patchElement(el, { name: name.trim(), preserve: preserve.trim() }, '已更新 @' + name.trim() + '，@引用清单已更新');
   }; });
+  $('elementList').querySelectorAll('[data-el-create-single]').forEach(b => { b.onclick = async () => {
+    const ids = elementAddIds();
+    if (multiIds.size || ids.length !== 1) { toast('先在画布点选一个节点，再打开素材库建主体参考包', true); return; }
+    const node = (canvas.nodes || []).find(n => n.id === ids[0]);
+    const name = prompt('给这个主体起个名（先用「' + (node ? node.title : '') + '」建包，之后逐个点选追加参考，生成时 @这个名字整包引用）：', '主角');
+    if (!name || !name.trim()) return;
+    const preserve = prompt('必须保留什么？写清长相/发型/服装/材质等模型不能改的细节（可留空，但写了才锁得住）：', '');
+    if (preserve === null) return;
+    try {
+      const el = await api('/api/elements', { method:'POST', body: JSON.stringify({ name: name.trim(), preserve: preserve.trim(), nodeIds: ids }) });
+      toast('已用选中节点建主体参考包 @' + el.name + '；再点选下一张参考、打开素材库点「把选中节点加入此包」逐个追加');
+      renderLibrary();
+    } catch (e) { toast(e.message, true); }
+  }; });
   $('elementList').querySelectorAll('[data-el-addselected]').forEach(b => { b.onclick = async () => {
     const el = (canvas.elements || []).find(x => x.id === b.dataset.elAddselected); if (!el) return;
-    const ids = [...multiIds];
-    if (!ids.length) { toast('先关掉素材库，在画布 Shift 多选要加入的新参考，再按 L 打开素材库点这里', true); return; }
+    const ids = elementAddIds();
+    if (!ids.length) { toast('先关掉素材库，在画布点选一个节点（手机）或 Shift 多选（电脑），再打开素材库点这里', true); return; }
     const titles = ids.map(id => { const n = (canvas.nodes || []).find(x => x.id === id); return n ? n.title : id; });
-    if (!confirm('把当前多选 ' + ids.length + ' 个节点加入 @' + el.name + '？\n' + titles.join('、') + '\n已在包里的自动跳过，原画布节点不动，@引用清单会更新。')) return;
+    if (!confirm('把当前选中的 ' + ids.length + ' 个节点加入 @' + el.name + '？\n' + titles.join('、') + '\n已在包里的自动跳过，原画布节点不动，@引用清单会更新。')) return;
     const before = (el.refs || []).length;
     const out = await patchElement(el, { addNodeIds: ids }, null);
     if (out) toast('已加入 @' + out.name + '：新增 ' + Math.max(0, (out.refs || []).length - before) + ' 张（共 ' + (out.refs || []).length + ' 张），角色标错在上面逐张改');

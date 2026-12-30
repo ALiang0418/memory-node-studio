@@ -246,6 +246,7 @@ async function main() {
     const audioNode = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'audio', title: '镜01 配音', content: '用途：配音\n台词/字幕：你好', url: upAudio.data.url, status: 'draft' }) });
     check('音频节点类型不被降级成笔记', audioNode.status === 201 && audioNode.data.type === 'audio');
     check('页面含字幕导出 SRT（台词行/时间码/估时校时提示）', html.includes('id="srtBtn"') && html.includes('buildSrt') && html.includes('导出字幕 SRT') && html.includes('对着配音校时') && html.includes('subtitleLines'));
+    check('页面含字幕校时回写（贴回 SRT 预览匹配/确认才写/没匹配不硬塞）', html.includes('id="srtImportBtn"') && html.includes('字幕校时回写') && html.includes('parseSrt') && html.includes('planSrtWriteback') && html.includes('预览匹配') && html.includes('确认回写') && html.includes('不会硬塞'));
 
     console.log('[素材库跨画布复用]');
     check('页面含素材库（存入/放到当前画布/L 快捷键，草稿起步不继承已锁）', html.includes('id="libraryPanel"') && html.includes('素材库 · 跨画布复用') && html.includes('id="dLibrary"') && html.includes('id="batchLibrary"') && html.includes('renderLibrary') && html.includes('放到当前画布') && html.includes("ev.key.toLowerCase() !== 'l'"));

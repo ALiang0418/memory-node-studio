@@ -508,6 +508,7 @@
         <div class="menuGroup">导出与接入（全部画布）</div>
         <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
         <button id="srtBtn" title="从音频/分镜节点的台词导出字幕 SRT：写了时间码按时间码，没写按镜号顺序和秒数估时，进剪辑软件再校时">导出字幕 SRT</button>
+        <button id="srtImportBtn" title="把剪辑软件里校好时间的 SRT 贴回来，按台词匹配写回音频/分镜节点，下次导出直接用真时间码">字幕校时回写</button>
         <button id="exportBtn" title="导出备份（防免费档丢数据）">导出全部画布备份</button>
         <button id="importBtn" title="从备份文件恢复">导入备份</button>
         <input id="importFile" type="file" accept="application/json,.json" hidden>
@@ -598,6 +599,18 @@
 <div id="rerunPanel" class="panel" style="right:14px;top:106px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
   <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">只标记，不自动生成。重跑前先看废片原因查根因、只改问题这一格，再看分镜卡和报价，点头再花钱。</div>
   <div id="rerunList"></div></div>
+<div id="srtPanel" class="panel" style="right:14px;top:106px;width:360px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
+  <div class="panelHead"><h3>字幕校时回写</h3><button class="panelClose" data-close="srtPanel" title="关闭" aria-label="关闭">✕</button></div>
+  <div class="sub">导出 SRT 进剪辑软件对着配音校好时间后，把校好的 SRT 贴回来（或选文件）：按台词文字匹配当前画布的音频/分镜节点，先预览匹配结果，确认才把真时间码写回节点台词行，下次导出不再估时。没匹配上的不硬塞、会列出来；改错了可撤销。</div>
+  <textarea id="srtImportText" rows="8" style="width:100%" placeholder="把校好的 SRT 全文粘贴到这里（序号 / 时间码 --&gt; 时间码 / 台词）"></textarea>
+  <div class="libActions">
+    <button id="srtImportFileBtn" title="从电脑选一个 .srt 文件读进来">选 .srt 文件</button>
+    <input id="srtImportFile" type="file" accept=".srt,text/plain" hidden>
+    <button id="srtPreviewBtn" title="只看匹配结果，不改任何节点">预览匹配</button>
+    <button id="srtApplyBtn" title="预览无误后，把时间码写回匹配到的节点" disabled>确认回写</button>
+  </div>
+  <div id="srtImportResult" style="font-size:12px;line-height:1.7;margin-top:10px"></div>
+</div>
 <div id="timeline"><div class="head"><span>时间线</span><b id="tlTotal"></b><span style="color:#7f8cd6">拖片段左右调序（手机点 ◀ ▶），顺序会保存；没排过的按镜号</span></div>
   <div id="timelineTrack"></div><div id="audioTrack" title="独立音轨：配音/音乐/音效单独成节点，连到对应分镜/视频，合成时分开查播放与音轨"></div></div>
 <div id="detail">
@@ -1117,7 +1130,7 @@ function bindCellButtons(root) {
 }
 
 /* 面板互斥：同一时间只开一个悬浮层，打开新的自动关旧的，不叠压 */
-const PANEL_IDS = ['toolsMenu','subjectPanel','libraryPanel','gridPanel','rerunPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
+const PANEL_IDS = ['toolsMenu','subjectPanel','libraryPanel','gridPanel','rerunPanel','srtPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
 function closeAllPanels(exceptId) {
   for (const id of PANEL_IDS) {
     if (id === exceptId) continue;
@@ -1132,7 +1145,7 @@ function closeAllPanels(exceptId) {
 function openPanelOnly(id) { closeAllPanels(id); const el = $(id); if (el) el.classList.remove('forceHide'); }
 function togglePanel(id, renderFn) {
   const willOpen = !$(id).classList.contains('open'); if (willOpen) openPanelOnly(id);
-  for (const pid of ['subjectPanel','libraryPanel','gridPanel','rerunPanel']) if (pid !== id) $(pid).classList.remove('open');
+  for (const pid of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','srtPanel']) if (pid !== id) $(pid).classList.remove('open');
   const el = $(id); el.classList.toggle('open');
   if (el.classList.contains('open') && renderFn) renderFn();
 }
@@ -1736,7 +1749,7 @@ function closeSheet(id) {
   if (id === 'chat' || id === 'timeline') el.classList.add('forceHide');
   if (id === 'timeline') el.classList.add('tlHidden');
 }
-for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','presencePanel','detail','chat','timeline']) {
+for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','srtPanel','presencePanel','detail','chat','timeline']) {
   const el = $(sheetId); if (!el) continue;
   let sheetStartY = null, sheetDy = 0;
   el.addEventListener('touchstart', (ev) => {
@@ -2060,6 +2073,99 @@ $('srtBtn').onclick = () => {
   a.download = '字幕-' + new Date().toISOString().slice(0, 10) + '.srt';
   a.click(); URL.revokeObjectURL(a.href);
   toast(`字幕 SRT 已导出 ${r.count} 条（${r.fromAudio ? '来自音频节点' : '音频没台词，来自分镜卡'}${r.estimated ? `，${r.estimated} 句按秒数/字数估时` : ''}${r.skipped ? `，${r.skipped} 个音频没台词跳过` : ''}）；进剪辑软件对着配音校时再用`);
+};
+
+/* 字幕校时回写（学 LibTV 配音与字幕一一对应、校时后回写再导出，自有实现）：
+   估时 SRT 进剪辑软件校好后贴回来，按台词文字匹配音频/分镜节点的台词行，
+   把真时间码写回成 [起-止] 台词：…，下次导出 buildSrt 直接用真时间码不再估。
+   长句导出时被拆成几条，回来时几条合并成原句的起止；没匹配上的列出来不硬塞。 */
+function parseSrt(text) {
+  const cues = [];
+  for (const block of String(text || '').replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+    const lines = block.split('\n').map(x => x.trim()).filter(Boolean);
+    const ti = lines.findIndex(x => /-->/.test(x));
+    if (ti < 0) continue;
+    const m = lines[ti].match(/([\d:,.]+)\s*-->\s*([\d:,.]+)/);
+    if (!m) continue;
+    const start = parseClock(m[1]), end = parseClock(m[2]);
+    const body = lines.slice(ti + 1).join('').replace(/<[^>]+>/g, '').trim();
+    if (start === null || end === null || end <= start || !body) continue;
+    cues.push({ start, end, text: body });
+  }
+  return cues;
+}
+function normSubText(t) { return String(t || '').replace(/[\s，。！？；：、,.!?;:""「」『』（）()【】\[\]—\-~～·…]/g, ''); }
+function fmtClock(sec) {
+  const m = Math.floor(sec / 60), s = sec - m * 60;
+  return String(m).padStart(2, '0') + ':' + s.toFixed(1).padStart(4, '0');
+}
+let srtPlan = null;
+function planSrtWriteback(cues) {
+  const sources = canvas.nodes.filter(n => ['audio','storyboard'].includes(n.type)).sort(byShot);
+  const lineRefs = []; // {node, rawIndex, text, norm, start, end, cueCount}
+  for (const n of sources) {
+    String(n.content || '').split(/\r?\n/).forEach((raw, i) => {
+      const parsed = subtitleLines({ type: n.type, content: raw });
+      if (parsed.length) lineRefs.push({ node: n, rawIndex: i, text: parsed[0].text, norm: normSubText(parsed[0].text), start: null, end: null, cueCount: 0 });
+    });
+  }
+  const unmatched = [];
+  for (const cue of cues) {
+    const cn = normSubText(cue.text);
+    if (!cn) { unmatched.push(cue); continue; }
+    // 先精确匹配整句；没有再找包含这条（长句拆条回来）或被这条包含的台词行，取最短的那个防串句
+    let hits = lineRefs.filter(r => r.norm === cn);
+    if (!hits.length) hits = lineRefs.filter(r => r.norm.includes(cn) || cn.includes(r.norm)).sort((a, b) => a.norm.length - b.norm.length).slice(0, 1);
+    if (!hits.length) { unmatched.push(cue); continue; }
+    const r = hits[0];
+    r.start = r.start === null ? cue.start : Math.min(r.start, cue.start);
+    r.end = r.end === null ? cue.end : Math.max(r.end, cue.end);
+    r.cueCount++;
+  }
+  const byNode = new Map();
+  for (const r of lineRefs.filter(x => x.cueCount)) {
+    if (!byNode.has(r.node.id)) byNode.set(r.node.id, { node: r.node, lines: [] });
+    byNode.get(r.node.id).lines.push(r);
+  }
+  const updates = [...byNode.values()].map(({ node, lines }) => {
+    const rawLines = String(node.content || '').split(/\r?\n/);
+    for (const r of lines) rawLines[r.rawIndex] = `[${fmtClock(r.start)}-${fmtClock(r.end)}] 台词：${r.text}`;
+    return { node, lines, content: rawLines.join('\n') };
+  });
+  return { updates, unmatched, matchedCues: cues.length - unmatched.length };
+}
+$('srtImportBtn').onclick = () => togglePanel('srtPanel');
+$('srtImportFileBtn').onclick = () => $('srtImportFile').click();
+$('srtImportFile').onchange = async () => {
+  const f = $('srtImportFile').files[0]; if (!f) return;
+  $('srtImportText').value = await f.text();
+  srtPlan = null; $('srtApplyBtn').disabled = true;
+  $('srtImportResult').textContent = '已读入 ' + f.name + '，点「预览匹配」看对不对得上。';
+};
+$('srtImportText').addEventListener('input', () => { srtPlan = null; $('srtApplyBtn').disabled = true; });
+$('srtPreviewBtn').onclick = () => {
+  const cues = parseSrt($('srtImportText').value);
+  const box = $('srtImportResult');
+  if (!cues.length) { srtPlan = null; $('srtApplyBtn').disabled = true; box.textContent = '没读到字幕条：确认贴的是 SRT 全文（有「00:00:01,000 --> 00:00:03,000」这样的时间码行）。'; return; }
+  srtPlan = planSrtWriteback(cues);
+  const lineCount = srtPlan.updates.reduce((a, u) => a + u.lines.length, 0);
+  box.innerHTML = `读到 ${cues.length} 条字幕，匹配上 ${srtPlan.matchedCues} 条 → 写回 ${srtPlan.updates.length} 个节点、${lineCount} 句台词。` +
+    (srtPlan.updates.length ? '<br>' + srtPlan.updates.map(u => '· ' + esc(u.node.title) + '：' + u.lines.map(r => `[${fmtClock(r.start)}-${fmtClock(r.end)}] ${esc(r.text)}`).join('；')).join('<br>') : '') +
+    (srtPlan.unmatched.length ? `<br><span style="color:#ffb38b">没匹配上 ${srtPlan.unmatched.length} 条（台词改过字或不在当前画布，不会硬塞）：${srtPlan.unmatched.slice(0, 5).map(c => esc(c.text)).join(' / ')}${srtPlan.unmatched.length > 5 ? ' …' : ''}</span>` : '') +
+    (lineCount ? '<br>核对无误点「确认回写」；写错可撤销。' : '<br>一句都没对上：先确认台词文字和节点里写的一致、且在当前画布。');
+  $('srtApplyBtn').disabled = !lineCount;
+};
+$('srtApplyBtn').onclick = async () => {
+  if (!srtPlan || !srtPlan.updates.length) return;
+  let ok = 0, fail = 0;
+  for (const u of srtPlan.updates) {
+    try { await api('/api/nodes/' + u.node.id, { method: 'PATCH', body: JSON.stringify({ content: u.content, version: u.node.version }) }); ok++; }
+    catch (e) { fail++; }
+  }
+  srtPlan = null; $('srtApplyBtn').disabled = true;
+  try { canvas = await api('/api/canvas'); render(); } catch { /* 实时推送会刷新 */ }
+  $('srtImportResult').textContent = `已回写 ${ok} 个节点${fail ? `，${fail} 个没成（可能刚被别人改过，刷新后重新预览再回写）` : ''}。下次导出字幕 SRT 会直接用这些真时间码。`;
+  toast(fail ? `字幕校时回写 ${ok} 个节点，${fail} 个失败` : `字幕校时已回写 ${ok} 个节点`, !!fail);
 };
 $('shotTableBtn').onclick = () => {
   const blob = new Blob([buildShotTable()], { type: 'text/markdown;charset=utf-8' });

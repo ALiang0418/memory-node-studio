@@ -269,7 +269,7 @@ async function main() {
     const libApply = await req('/api/library/' + libSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id, x: 10, y: 20 }) });
     check('素材放到别的画布：草稿起步不继承已点头/实际花费', libApply.status === 201 && libApply.data.canvasId === cv.data.id && libApply.data.status === 'draft' && libApply.data.meta.actualCost === null && libApply.data.meta.model === 'Seedance Mini', JSON.stringify(libApply.data));
     const expLib = await req('/api/export', { headers: auth });
-    check('导出备份含素材库', expLib.status === 200 && Array.isArray(expLib.data.library) && expLib.data.library.length === 1 && expLib.data.formatVersion === 5);
+    check('导出备份含素材库', expLib.status === 200 && Array.isArray(expLib.data.library) && expLib.data.library.length === 1 && expLib.data.formatVersion === 6);
     const oldBackup = { ...expLib.data }; delete oldBackup.library;
     const impOld = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldBackup }) });
     const libAfterOld = await req('/api/library', { headers: auth });
@@ -323,13 +323,35 @@ async function main() {
     const trashPurgeGone = await req('/api/trash/' + trashItem2.id + '/restore', { method: 'POST', headers: auth, body: JSON.stringify({}) });
     check('彻底删除后恢复404', trashPurge.status === 200 && trashPurgeGone.status === 404);
 
+    console.log('[主体参考包 Elements]');
+    check('页面含主体参考包（存为主体参考包/复制 @引用清单/身份服装拆分）', html.includes('id="batchElement"') && html.includes('存为主体参考包') && html.includes('id="elementList"') && html.includes('复制 @引用清单') && html.includes('renderElements') && html.includes('换装只换服装那张'));
+    const elFace = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '主角正脸定妆', content: '纯白背景正脸特写', status: 'locked', meta: { assetVersion: 'v2', actualCost: 0.13 } }) });
+    const elOutfit = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '主角校服 W01', content: '蓝黄校服正面', status: 'locked' }) });
+    const elScene = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '宿舍场景', content: '夜里宿舍背景', status: 'locked' }) });
+    const elSave = await req('/api/elements', { method: 'POST', headers: auth, body: JSON.stringify({ name: '主角', preserve: '棕色扎发、蓝黄校服不能改', nodeIds: [elFace.data.id, elOutfit.data.id, elScene.data.id] }) });
+    check('存主体参考包（角色自动分类定脸/服装造型/场景，实际花费清零）', elSave.status === 201 && elSave.data.refs.map(r => r.role).join('/') === '定脸/服装造型/场景' && elSave.data.refs.every(r => r.meta.actualCost === null), JSON.stringify(elSave.data).slice(0, 300));
+    check('@引用清单含主体名/必须保留/按角色清单', !!elSave.data.citation && elSave.data.citation.includes('@主角') && elSave.data.citation.includes('必须保留：棕色扎发') && elSave.data.citation.includes('[定脸] 主角正脸定妆') && elSave.data.citation.includes('[服装造型]'));
+    const elCross = await req('/api/elements', { method: 'POST', headers: auth, body: JSON.stringify({ name: '跨画布主体', nodeIds: [elFace.data.id, nCv.data.id] }) });
+    check('跨画布节点不能存同一主体包400', elCross.status === 400);
+    const elApply = await req('/api/elements/' + elSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id, x: 700, y: 700 }) });
+    check('主体包应用到别的画布：汇总+参考整组草稿+按角色连线', elApply.status === 201 && elApply.data.nodes.length === 4 && elApply.data.nodes.every(n => n.canvasId === cv.data.id && n.status === 'draft') && elApply.data.edges.length === 3 && elApply.data.edges.some(e => e.label === '定脸') && elApply.data.nodes[0].title.includes('@主角'), JSON.stringify(elApply.data).slice(0, 300));
+    const expEl = await req('/api/export', { headers: auth });
+    check('导出备份含主体参考包', expEl.status === 200 && Array.isArray(expEl.data.elements) && expEl.data.elements.length === 1 && expEl.data.elements[0].refs.length === 3);
+    const oldNoEl = { ...expEl.data }; delete oldNoEl.elements;
+    const impNoEl = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldNoEl }) });
+    const elAfterOld = await req('/api/elements', { headers: auth });
+    check('旧备份（无主体包字段）导入不误删主体包', impNoEl.status === 200 && elAfterOld.data.elements.length === 1);
+    const elDel = await req('/api/elements/' + elSave.data.id, { method: 'DELETE', headers: auth });
+    const elApplyGone = await req('/api/elements/' + elSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({}) });
+    check('删主体包后应用404（画布节点不动）', elDel.status === 200 && elApplyGone.status === 404);
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     check('MCP initialize 固定协议版本', init.result && init.result.protocolVersion === '2025-06-18');
     const tools = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = tools.result.tools.map(t => t.name);
-    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library', 'list_templates', 'save_template', 'apply_template', 'list_trash', 'restore_trash'].every(n => names.includes(n)), names.join(','));
+    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library', 'list_templates', 'save_template', 'apply_template', 'list_trash', 'restore_trash', 'list_elements', 'save_element', 'apply_element'].every(n => names.includes(n)), names.join(','));
     const openTool = tools.result.tools.find(t => t.name === 'open_canvas');
     check('open_canvas 带 MCP Apps ui 资源', openTool._meta.ui.resourceUri === 'ui://memory-node/canvas');
     const res = await mcp({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://memory-node/canvas' } });

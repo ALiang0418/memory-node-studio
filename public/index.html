@@ -533,6 +533,7 @@
   <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
   <button id="batchLibrary" title="把选中的节点一起存入跨画布素材库（快照，原节点不动）">存入素材库</button>
+  <button id="batchElement" title="把选中的同一主体多张参考（定脸/三视图/服装/场景）打包成主体参考包，生成时整包 @引用（学 TapNow Elements、LibTV 身份与服装拆分）">存为主体参考包</button>
   <button id="batchTemplate" title="把选中的一组节点连同内部连线存成整组模板，别的画布一键整组应用（学 TapNow Templates）">存为整组模板</button>
   <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
@@ -586,8 +587,11 @@
   <div id="subjectList"></div></div>
 <div id="libraryPanel" class="panel"><div class="panelHead"><h3>素材库 · 跨画布复用</h3><button class="panelClose" data-close="libraryPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">学 TapNow 素材库、LibTV 跨项目复用：节点详情或多选后「存入素材库」，任何画布都能取。放到画布的是副本、草稿起步，不继承已锁/已点头，审过再锁再连线，别混用旧版。</div>
-  <input id="librarySearch" placeholder="搜素材/模板标题/内容/来源画布" autocomplete="off">
+  <input id="librarySearch" placeholder="搜素材/主体包/模板标题/内容/来源画布" autocomplete="off">
   <div id="libraryList"></div>
+  <div class="menuGroup" style="margin-top:14px">主体参考包 · 同一主体多张参考整包引用</div>
+  <div class="sub">学 TapNow Elements、LibTV 身份与服装拆分：Shift 多选同一角色的定脸/三视图/服装/场景等参考，点批量条「存为主体参考包」，每张自动标角色；生成前「复制 @引用清单」贴进提示词或发给 agent，整包引用别逐张凑，换装只换服装那张、定脸那张全程不变。应用到画布全部草稿起步须重新审。</div>
+  <div id="elementList"></div>
   <div class="menuGroup" style="margin-top:14px">整组模板 · 一组节点+内部连线一起复用</div>
   <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
   <div id="templateList"></div>
@@ -689,7 +693,7 @@ let token = localStorage.getItem('mn_token') || '';
 let myName = localStorage.getItem('mn_name') || '';
 let currentCanvasId = localStorage.getItem('mn_canvas') || 'main';
 let simpleMode = localStorage.getItem('mn_mode') !== 'full';
-let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [], library: [], templates: [] };
+let canvas = { nodes: [], edges: [], messages: [], online: [], agents: [], library: [], templates: [], trash: [], elements: [] };
 const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approved:'已点头', done:'完成', failed:'废片' };
 const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video','audio'], label:'图片/视频/音频' } ];
 let stageFilter = null;
@@ -786,7 +790,7 @@ async function runHistory(dir) {
 }
 async function api(path, opts = {}) {
   if (path === '/api/canvas') path = '/api/canvas?canvas=' + encodeURIComponent(currentCanvasId);
-  if (opts.method === 'POST' && (['/api/nodes','/api/create','/api/messages'].includes(path) || /^\/api\/(library|templates)\/[\w-]+\/apply$/.test(path)) && opts.body) {
+  if (opts.method === 'POST' && (['/api/nodes','/api/create','/api/messages'].includes(path) || /^\/api\/(library|templates|elements)\/[\w-]+\/apply$/.test(path)) && opts.body) {
     try { const b = JSON.parse(opts.body); if (!b.canvasId) { b.canvasId = currentCanvasId; opts = { ...opts, body: JSON.stringify(b) }; } } catch {}
   }
   const method = (opts.method || 'GET').toUpperCase();
@@ -808,7 +812,7 @@ async function api(path, opts = {}) {
   if (r.ok && !historyBusy) {
     if ((path === '/api/nodes' || path === '/api/create' || /^\/api\/library\/[\w-]+\/apply$/.test(path)) && method === 'POST' && data && data.id)
       recordHistory({ kind:'createNode', node: JSON.parse(JSON.stringify(data)), parentId: path === '/api/create' ? (reqBody && reqBody.parentId) || null : null });
-    else if (/^\/api\/templates\/[\w-]+\/apply$/.test(path) && method === 'POST' && data && Array.isArray(data.nodes)) {
+    else if (/^\/api\/(templates|elements)\/[\w-]+\/apply$/.test(path) && method === 'POST' && data && Array.isArray(data.nodes)) {
       for (const n of data.nodes) recordHistory({ kind:'createNode', node: JSON.parse(JSON.stringify(n)), parentId: null });
       for (const e of (data.edges || [])) recordHistory({ kind:'createEdge', edge: { ...e } });
     }
@@ -1657,8 +1661,49 @@ function renderLibrary() {
     try { await api('/api/library/' + b.dataset.libDel, { method:'DELETE' }); toast('已移出素材库，画布上的节点没动'); }
     catch (e) { toast(e.message, true); }
   }; });
+  renderElements(q);
   renderTemplates(q);
 }
+function renderElements(q) {
+  const list = (canvas.elements || []).filter(el => !q || [el.name, el.preserve, el.sourceCanvasName, el.savedBy, ...(el.refs || []).map(r => r.title + ' ' + r.role)].join(' ').toLowerCase().includes(q));
+  $('elementList').innerHTML = list.length ? list.map(el => `<div class="subjectCard">
+    <div style="flex:1;min-width:0"><div class="t">@${esc(el.name)}<span class="badge badge-draft">主体参考包</span></div>
+    <div class="d">${(el.refs || []).length} 张参考 · 来自「${esc(el.sourceCanvasName || '未知画布')}」· ${esc(el.savedBy || '')} 存入${el.preserve ? '<br>必须保留：' + esc(el.preserve) : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${(el.refs || []).map(r => `<span style="text-align:center;max-width:72px">${r.url && r.type !== 'audio' && r.type !== 'video' ? `<img src="${esc(r.url)}" alt="" loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:cover;border-radius:10px;display:block">` : `<span style="display:block;width:56px;height:56px;line-height:56px;border-radius:10px;background:rgba(255,255,255,.08)">${esc(LABELS[r.type] || r.type)}</span>`}<span style="font-size:11px;color:#ffd479">${esc(r.role)}</span><br><span style="font-size:11px;color:#93a0d8">${esc(String(r.title).slice(0, 12))}</span></span>`).join('')}</div>
+    <div class="libActions"><button data-el-copy="${el.id}" title="复制 @引用清单，贴进提示词或发给 agent 整包引用">复制 @引用清单</button><button data-el-apply="${el.id}" title="汇总节点+各参考按角色连线放到当前画布，全部草稿起步">放到当前画布</button><button data-el-del="${el.id}" title="只删参考包，不删任何画布上的节点">删除参考包</button></div></div></div>`).join('')
+    : '<div class="emptyState">' + ((canvas.elements || []).length ? '没搜到这个主体参考包，换个词试试。' : '还没有主体参考包。Shift 多选同一角色的定脸/三视图/服装等参考，点批量条「存为主体参考包」，以后每镜整包 @引用，脸和衣服分开锁不容易变脸。') + '</div>';
+  $('elementList').querySelectorAll('[data-el-copy]').forEach(b => { b.onclick = async () => {
+    const el = (canvas.elements || []).find(x => x.id === b.dataset.elCopy); if (!el) return;
+    const text = el.citation || ('@' + el.name);
+    try { await navigator.clipboard.writeText(text); toast('已复制 @' + el.name + ' 引用清单，贴进提示词或发给 agent 就能整包引用'); }
+    catch { prompt('复制这段 @引用清单：', text); }
+  }; });
+  $('elementList').querySelectorAll('[data-el-apply]').forEach(b => { b.onclick = async () => {
+    try {
+      const out = await api('/api/elements/' + b.dataset.elApply + '/apply', { method:'POST', body: JSON.stringify({ x:(innerWidth/2 - pan.x) / zoom - 260, y:(innerHeight/2 - pan.y) / zoom - 200 }) });
+      multiIds = new Set((out.nodes || []).map(n => n.id));
+      $('libraryPanel').classList.remove('open');
+      toast('主体参考包已放到当前画布（' + (out.nodes || []).length + ' 节点，全部草稿）：审过再锁，Ctrl+Z 可整组撤销');
+    } catch (e) { toast(e.message, true); }
+  }; });
+  $('elementList').querySelectorAll('[data-el-del]').forEach(b => { b.onclick = async () => {
+    if (!confirm('只删这个主体参考包，不删任何画布上的节点。确定？')) return;
+    try { await api('/api/elements/' + b.dataset.elDel, { method:'DELETE' }); toast('已删除主体参考包，画布上的节点没动'); }
+    catch (e) { toast(e.message, true); }
+  }; });
+}
+$('batchElement').onclick = async () => {
+  const ids = [...multiIds];
+  if (!ids.length) { toast('先 Shift 多选同一主体的参考节点（定脸/三视图/服装/场景等）', true); return; }
+  const name = prompt('给这个主体起个名（' + ids.length + ' 张参考打包，生成时 @这个名字整包引用）：', '主角');
+  if (!name || !name.trim()) return;
+  const preserve = prompt('必须保留什么？写清长相/发型/服装/材质等模型不能改的细节（可留空，但写了才锁得住）：', '');
+  if (preserve === null) return;
+  try {
+    const el = await api('/api/elements', { method:'POST', body: JSON.stringify({ name: name.trim(), preserve: preserve.trim(), nodeIds: ids }) });
+    toast('已存为主体参考包 @' + el.name + '（' + el.refs.map(r => r.role).join('/') + '），工具→素材库（L）里复制 @引用清单');
+  } catch (e) { toast(e.message, true); }
+};
 function renderTemplates(q) {
   const list = (canvas.templates || []).filter(t => !q || [t.name, t.description, t.sourceCanvasName, t.savedBy, ...(t.nodes || []).map(n => n.title)].join(' ').toLowerCase().includes(q));
   $('templateList').innerHTML = list.length ? list.map(t => `<div class="subjectCard">
@@ -2303,7 +2348,7 @@ function connectEvents() {
   const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token) + '&canvas=' + encodeURIComponent(currentCanvasId));
   eventSource = es;
   es.addEventListener('canvas', (ev) => { if (dragging) return; const next = JSON.parse(ev.data);
-    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
+    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates, next.trash, next.elements]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates, canvas.trash, canvas.elements])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
     canvas = next; render(); });
   es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; renderPresenceOnly(); });
   es.addEventListener('kicked', () => forceLogout('你已被移除出空间'));

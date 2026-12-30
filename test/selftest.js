@@ -336,7 +336,7 @@ async function main() {
     check('彻底删除后恢复404', trashPurge.status === 200 && trashPurgeGone.status === 404);
 
     console.log('[主体参考包 Elements]');
-    check('页面含主体参考包（存为主体参考包/复制 @引用清单/身份服装拆分）', html.includes('id="batchElement"') && html.includes('存为主体参考包') && html.includes('id="elementList"') && html.includes('复制 @引用清单') && html.includes('renderElements') && html.includes('换装只换服装那张') && html.includes('data-el-role') && html.includes('data-el-move') && html.includes('改名/必须保留') && html.includes('patchElement'));
+    check('页面含主体参考包（存为主体参考包/复制 @引用清单/身份服装拆分）', html.includes('id="batchElement"') && html.includes('存为主体参考包') && html.includes('id="elementList"') && html.includes('复制 @引用清单') && html.includes('renderElements') && html.includes('换装只换服装那张') && html.includes('data-el-role') && html.includes('data-el-move') && html.includes('改名/必须保留') && html.includes('patchElement') && html.includes('data-el-addselected') && html.includes('把当前多选加入此包'));
     const elFace = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '主角正脸定妆', content: '纯白背景正脸特写', status: 'locked', meta: { assetVersion: 'v2', actualCost: 0.13 } }) });
     const elOutfit = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '主角校服 W01', content: '蓝黄校服正面', status: 'locked' }) });
     const elScene = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '宿舍场景', content: '夜里宿舍背景', status: 'locked' }) });
@@ -364,6 +364,14 @@ async function main() {
     check('主体包编辑拦截乱角色/未知参考/空包/重复参考', elPatchBadRole.status === 400 && elPatchUnknown.status === 400 && elPatchEmpty.status === 400 && elPatchDup.status === 400);
     const elPatchRemove = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ refs: [{ id: elRefs[0].id, role: '定脸' }, { id: elRefs[1].id, role: '服装造型' }] }) });
     check('主体包移除单张参考（剩定脸+服装，画布原节点不动）', elPatchRemove.status === 200 && elPatchRemove.data.refs.length === 2 && !elPatchRemove.data.citation.includes('宿舍场景'));
+    const elExpr = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '主角表情图', content: '喜怒哀乐表情', status: 'locked', meta: { actualCost: 0.2 } }) });
+    const elAdd = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ addNodeIds: [elExpr.data.id, elFace.data.id] }) });
+    check('主体包追加画布节点（新参考自动标表情、已在包里的跳过、花费清零）', elAdd.status === 200 && elAdd.data.refs.length === 3 && elAdd.data.refs[2].title === '主角表情图' && elAdd.data.refs[2].role === '表情' && elAdd.data.refs[2].meta.actualCost === null && elAdd.data.citation.includes('[表情] 主角表情图'), JSON.stringify(elAdd.data).slice(0, 300));
+    const elAddDup = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ addNodeIds: [elExpr.data.id] }) });
+    const elAddUnknown = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ addNodeIds: ['no-such-node'] }) });
+    const elAddCross = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ addNodeIds: [elExpr.data.id, nCv.data.id] }) });
+    const elAddBadRole = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ addNodeIds: [elScene.data.id], roles: { [elScene.data.id]: '乱标' } }) });
+    check('主体包追加拦截全重复/未知节点/跨画布混加/乱角色', elAddDup.status === 400 && elAddUnknown.status === 404 && elAddCross.status === 400 && elAddBadRole.status === 400);
     const elDel = await req('/api/elements/' + elSave.data.id, { method: 'DELETE', headers: auth });
     const elApplyGone = await req('/api/elements/' + elSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({}) });
     check('删主体包后应用404（画布节点不动）', elDel.status === 200 && elApplyGone.status === 404);

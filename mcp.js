@@ -35,6 +35,7 @@ const TOOLS = [
   { name: 'list_templates', description: '列出整组模板（一组节点+内部连线）', inputSchema: { type: 'object', properties: {} } },
   { name: 'list_elements', description: '列出主体参考包（同一主体多张参考打包，含 @引用清单）', inputSchema: { type: 'object', properties: {} } },
   { name: 'save_element', description: '把多个参考节点存成主体参考包（preserve 写清必须保留什么）', inputSchema: { type: 'object', properties: { name: { type: 'string' }, preserve: { type: 'string' }, nodeIds: { type: 'array', items: { type: 'string' } }, roles: { type: 'object' } }, required: ['name', 'nodeIds'] } },
+  { name: 'update_element', description: '编辑主体参考包：改名/改必须保留/逐张改角色/排序/移除已有参考（refs 按顺序传 [{id,role}]，不能新增参考）', inputSchema: { type: 'object', properties: { elementId: { type: 'string' }, name: { type: 'string' }, preserve: { type: 'string' }, refs: { type: 'array' } }, required: ['elementId'] } },
   { name: 'apply_element', description: '把主体参考包应用到指定画布（全部草稿起步）', inputSchema: { type: 'object', properties: { elementId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['elementId'] } },
   { name: 'list_trash', description: '列出历史回收站（删掉的节点快照，可恢复）', inputSchema: { type: 'object', properties: {} } },
   { name: 'restore_trash', description: '把回收站节点恢复到指定画布（草稿起步须重新审）', inputSchema: { type: 'object', properties: { itemId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['itemId'] } },
@@ -75,6 +76,7 @@ async function callTool(name, args = {}) {
     case 'apply_template': return rest('/api/templates/' + args.templateId + '/apply', { method: 'POST', body: JSON.stringify(args) });
     case 'list_elements': return (await rest('/api/elements')).elements;
     case 'save_element': return rest('/api/elements', { method: 'POST', body: JSON.stringify(args) });
+    case 'update_element': return rest('/api/elements/' + args.elementId, { method: 'PATCH', body: JSON.stringify(args) });
     case 'apply_element': return rest('/api/elements/' + args.elementId + '/apply', { method: 'POST', body: JSON.stringify(args) });
     case 'list_trash': return (await rest('/api/trash')).trash;
     case 'restore_trash': return rest('/api/trash/' + args.itemId + '/restore', { method: 'POST', body: JSON.stringify(args) });

@@ -217,6 +217,10 @@
   #librarySearch { width:100%; margin-bottom:10px; }
   .libActions { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
   .libActions button { min-height:36px; }
+  .elRef { width:84px; text-align:center; }
+  .elRef select { width:84px; min-height:32px; font-size:11px; margin-top:3px; }
+  .elRefBtns { display:flex; gap:3px; justify-content:center; margin-top:3px; }
+  .elRefBtns button { min-width:26px; min-height:28px; padding:2px 5px; font-size:12px; }
   .subjectCard { display:flex; gap:10px; align-items:center; padding:8px; border:1px solid #2a3570; border-radius:12px; margin-bottom:8px; cursor:pointer; }
   .subjectCard:hover, .subjectCard.on { border-color:#ffd479; }
   .subjectCard img { width:52px; height:52px; object-fit:cover; border-radius:8px; background:#0d1330; }
@@ -591,7 +595,7 @@
   <input id="librarySearch" placeholder="搜素材/主体包/模板标题/内容/来源画布" autocomplete="off">
   <div id="libraryList"></div>
   <div class="menuGroup" style="margin-top:14px">主体参考包 · 同一主体多张参考整包引用</div>
-  <div class="sub">学 TapNow Elements、LibTV 身份与服装拆分：Shift 多选同一角色的定脸/三视图/服装/场景等参考，点批量条「存为主体参考包」，每张自动标角色；生成前「复制 @引用清单」贴进提示词或发给 agent，整包引用别逐张凑，换装只换服装那张、定脸那张全程不变。应用到画布全部草稿起步须重新审。</div>
+  <div class="sub">学 TapNow Elements、LibTV 身份与服装拆分：Shift 多选同一角色的定脸/三视图/服装/场景等参考，点批量条「存为主体参考包」，每张自动标角色；生成前「复制 @引用清单」贴进提示词或发给 agent，整包引用别逐张凑，换装只换服装那张、定脸那张全程不变。应用到画布全部草稿起步须重新审。自动标错角色不用整包重存：在下面逐张改角色、用 ← → 排序（定脸放前面）、✕ 移除单张，也能改名和「必须保留」；改完 @引用清单自动更新。</div>
   <div id="elementList"></div>
   <div class="menuGroup" style="margin-top:14px">整组模板 · 一组节点+内部连线一起复用</div>
   <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
@@ -1667,14 +1671,55 @@ function renderLibrary() {
   renderElements(q);
   renderTemplates(q);
 }
+const ELEMENT_ROLES = ['定脸','三视图/体型','表情','服装造型','场景','道具','只借光线色调','声音参考','设定说明','参考'];
+async function patchElement(el, patch, okMsg) {
+  try {
+    const out = await api('/api/elements/' + el.id, { method:'PATCH', body: JSON.stringify(patch) });
+    const i = (canvas.elements || []).findIndex(x => x.id === el.id);
+    if (i >= 0) canvas.elements[i] = out;
+    renderLibrary();
+    if (okMsg) toast(okMsg);
+    return out;
+  } catch (e) { toast(e.message, true); renderLibrary(); return null; }
+}
 function renderElements(q) {
   const list = (canvas.elements || []).filter(el => !q || [el.name, el.preserve, el.sourceCanvasName, el.savedBy, ...(el.refs || []).map(r => r.title + ' ' + r.role)].join(' ').toLowerCase().includes(q));
   $('elementList').innerHTML = list.length ? list.map(el => `<div class="subjectCard">
     <div style="flex:1;min-width:0"><div class="t">@${esc(el.name)}<span class="badge badge-draft">主体参考包</span></div>
-    <div class="d">${(el.refs || []).length} 张参考 · 来自「${esc(el.sourceCanvasName || '未知画布')}」· ${esc(el.savedBy || '')} 存入${el.preserve ? '<br>必须保留：' + esc(el.preserve) : ''}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${(el.refs || []).map(r => `<span style="text-align:center;max-width:72px">${r.url && r.type !== 'audio' && r.type !== 'video' ? `<img src="${esc(r.url)}" alt="" loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:cover;border-radius:10px;display:block">` : `<span style="display:block;width:56px;height:56px;line-height:56px;border-radius:10px;background:rgba(255,255,255,.08)">${esc(LABELS[r.type] || r.type)}</span>`}<span style="font-size:11px;color:#ffd479">${esc(r.role)}</span><br><span style="font-size:11px;color:#93a0d8">${esc(String(r.title).slice(0, 12))}</span></span>`).join('')}</div>
-    <div class="libActions"><button data-el-copy="${el.id}" title="复制 @引用清单，贴进提示词或发给 agent 整包引用">复制 @引用清单</button><button data-el-apply="${el.id}" title="汇总节点+各参考按角色连线放到当前画布，全部草稿起步">放到当前画布</button><button data-el-del="${el.id}" title="只删参考包，不删任何画布上的节点">删除参考包</button></div></div></div>`).join('')
+    <div class="d">${(el.refs || []).length} 张参考 · 来自「${esc(el.sourceCanvasName || '未知画布')}」· ${esc(el.savedBy || '')} 存入${el.updatedBy ? ' · ' + esc(el.updatedBy) + ' 改过' : ''}${el.preserve ? '<br>必须保留：' + esc(el.preserve) : ''}<br>逐张改角色、← → 排序（定脸放前面）、✕ 移除单张；原画布节点不动。</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${(el.refs || []).map((r, ri) => `<span class="elRef">${r.url && r.type !== 'audio' && r.type !== 'video' ? `<img src="${esc(r.url)}" alt="" loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:cover;border-radius:10px;display:block;margin:0 auto">` : `<span style="display:block;width:56px;height:56px;line-height:56px;border-radius:10px;background:rgba(255,255,255,.08);margin:0 auto">${esc(LABELS[r.type] || r.type)}</span>`}<span style="font-size:11px;color:#93a0d8;display:block;min-height:28px">${ri + 1}. ${esc(String(r.title).slice(0, 16))}</span><select data-el-role="${el.id}" data-ref-idx="${ri}" title="这张参考的角色，标错就改这里">${ELEMENT_ROLES.map(role => `<option value="${role}"${role === r.role ? ' selected' : ''}>${role}</option>`).join('')}</select><span class="elRefBtns"><button data-el-move="${el.id}" data-ref-idx="${ri}" data-dir="-1" ${ri === 0 ? 'disabled' : ''} title="往前挪一位">←</button><button data-el-move="${el.id}" data-ref-idx="${ri}" data-dir="1" ${ri === (el.refs || []).length - 1 ? 'disabled' : ''} title="往后挪一位">→</button><button data-el-refdel="${el.id}" data-ref-idx="${ri}" title="只从参考包移除这一张，不删画布节点">✕</button></span></span>`).join('')}</div>
+    <div class="libActions"><button data-el-copy="${el.id}" title="复制 @引用清单，贴进提示词或发给 agent 整包引用">复制 @引用清单</button><button data-el-edit="${el.id}" title="改主体名和必须保留的细节">改名/必须保留</button><button data-el-apply="${el.id}" title="汇总节点+各参考按角色连线放到当前画布，全部草稿起步">放到当前画布</button><button data-el-del="${el.id}" title="只删参考包，不删任何画布上的节点">删除参考包</button></div></div></div>`).join('')
     : '<div class="emptyState">' + ((canvas.elements || []).length ? '没搜到这个主体参考包，换个词试试。' : '还没有主体参考包。Shift 多选同一角色的定脸/三视图/服装等参考，点批量条「存为主体参考包」，以后每镜整包 @引用，脸和衣服分开锁不容易变脸。') + '</div>';
+  const refsPayload = (el, refs) => ({ refs: refs.map(r => ({ id: r.id, role: r.role })) });
+  $('elementList').querySelectorAll('[data-el-role]').forEach(sel => { sel.onchange = async () => {
+    const el = (canvas.elements || []).find(x => x.id === sel.dataset.elRole); if (!el) return;
+    const refs = (el.refs || []).map((r, i) => i === Number(sel.dataset.refIdx) ? { ...r, role: sel.value } : r);
+    await patchElement(el, refsPayload(el, refs), '已改角色为「' + sel.value + '」，@引用清单已更新');
+  }; });
+  $('elementList').querySelectorAll('[data-el-move]').forEach(b => { b.onclick = async () => {
+    const el = (canvas.elements || []).find(x => x.id === b.dataset.elMove); if (!el) return;
+    const refs = [...(el.refs || [])]; const i = Number(b.dataset.refIdx), j = i + Number(b.dataset.dir);
+    if (j < 0 || j >= refs.length) return;
+    [refs[i], refs[j]] = [refs[j], refs[i]];
+    await patchElement(el, refsPayload(el, refs), '已调整参考顺序，@引用清单按新顺序');
+  }; });
+  $('elementList').querySelectorAll('[data-el-refdel]').forEach(b => { b.onclick = async () => {
+    const el = (canvas.elements || []).find(x => x.id === b.dataset.elRefdel); if (!el) return;
+    const refs = [...(el.refs || [])]; const gone = refs[Number(b.dataset.refIdx)];
+    if (refs.length <= 1) { toast('至少保留 1 张参考；整包不要了点「删除参考包」', true); return; }
+    if (!confirm('只从主体包移除「' + (gone ? gone.title : '') + '」，不删画布上的节点。确定？')) return;
+    refs.splice(Number(b.dataset.refIdx), 1);
+    await patchElement(el, refsPayload(el, refs), '已从主体包移除这一张，画布节点没动');
+  }; });
+  $('elementList').querySelectorAll('[data-el-edit]').forEach(b => { b.onclick = async () => {
+    const el = (canvas.elements || []).find(x => x.id === b.dataset.elEdit); if (!el) return;
+    const name = prompt('主体名（生成时 @这个名字）：', el.name);
+    if (name === null) return;
+    if (!name.trim()) { toast('主体名不能为空', true); return; }
+    const preserve = prompt('必须保留什么？长相/发型/服装/材质等模型不能改的细节（可留空）：', el.preserve || '');
+    if (preserve === null) return;
+    await patchElement(el, { name: name.trim(), preserve: preserve.trim() }, '已更新 @' + name.trim() + '，@引用清单已更新');
+  }; });
   $('elementList').querySelectorAll('[data-el-copy]').forEach(b => { b.onclick = async () => {
     const el = (canvas.elements || []).find(x => x.id === b.dataset.elCopy); if (!el) return;
     const text = el.citation || ('@' + el.name);

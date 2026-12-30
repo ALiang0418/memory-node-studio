@@ -325,7 +325,7 @@ async function main() {
     check('彻底删除后恢复404', trashPurge.status === 200 && trashPurgeGone.status === 404);
 
     console.log('[主体参考包 Elements]');
-    check('页面含主体参考包（存为主体参考包/复制 @引用清单/身份服装拆分）', html.includes('id="batchElement"') && html.includes('存为主体参考包') && html.includes('id="elementList"') && html.includes('复制 @引用清单') && html.includes('renderElements') && html.includes('换装只换服装那张'));
+    check('页面含主体参考包（存为主体参考包/复制 @引用清单/身份服装拆分）', html.includes('id="batchElement"') && html.includes('存为主体参考包') && html.includes('id="elementList"') && html.includes('复制 @引用清单') && html.includes('renderElements') && html.includes('换装只换服装那张') && html.includes('data-el-role') && html.includes('data-el-move') && html.includes('改名/必须保留') && html.includes('patchElement'));
     const elFace = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '主角正脸定妆', content: '纯白背景正脸特写', status: 'locked', meta: { assetVersion: 'v2', actualCost: 0.13 } }) });
     const elOutfit = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '主角校服 W01', content: '蓝黄校服正面', status: 'locked' }) });
     const elScene = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '宿舍场景', content: '夜里宿舍背景', status: 'locked' }) });
@@ -342,6 +342,17 @@ async function main() {
     const impNoEl = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldNoEl }) });
     const elAfterOld = await req('/api/elements', { headers: auth });
     check('旧备份（无主体包字段）导入不误删主体包', impNoEl.status === 200 && elAfterOld.data.elements.length === 1);
+    const elRefs = elSave.data.refs;
+    check('主体包参考带稳定 id（逐张编辑对位）', elRefs.every(r => !!r.id) && new Set(elRefs.map(r => r.id)).size === 3);
+    const elPatch = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ name: '主角定稿', preserve: '棕色扎发不能改，换装只换服装', refs: [{ id: elRefs[1].id, role: '服装造型' }, { id: elRefs[0].id, role: '定脸' }, { id: elRefs[2].id, role: '只借光线色调' }] }) });
+    check('主体包逐张改角色/排序/改名（引用清单同步更新）', elPatch.status === 200 && elPatch.data.name === '主角定稿' && elPatch.data.refs.map(r => r.role).join('/') === '服装造型/定脸/只借光线色调' && elPatch.data.citation.includes('@主角定稿') && elPatch.data.citation.includes('1. [服装造型]') && elPatch.data.citation.includes('[只借光线色调] 宿舍场景'), JSON.stringify(elPatch.data).slice(0, 300));
+    const elPatchBadRole = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ refs: [{ id: elRefs[0].id, role: '乱标' }] }) });
+    const elPatchUnknown = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ refs: [{ id: 'no-such-ref', role: '定脸' }] }) });
+    const elPatchEmpty = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ refs: [] }) });
+    const elPatchDup = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ refs: [{ id: elRefs[0].id }, { id: elRefs[0].id }] }) });
+    check('主体包编辑拦截乱角色/未知参考/空包/重复参考', elPatchBadRole.status === 400 && elPatchUnknown.status === 400 && elPatchEmpty.status === 400 && elPatchDup.status === 400);
+    const elPatchRemove = await req('/api/elements/' + elSave.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ refs: [{ id: elRefs[0].id, role: '定脸' }, { id: elRefs[1].id, role: '服装造型' }] }) });
+    check('主体包移除单张参考（剩定脸+服装，画布原节点不动）', elPatchRemove.status === 200 && elPatchRemove.data.refs.length === 2 && !elPatchRemove.data.citation.includes('宿舍场景'));
     const elDel = await req('/api/elements/' + elSave.data.id, { method: 'DELETE', headers: auth });
     const elApplyGone = await req('/api/elements/' + elSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({}) });
     check('删主体包后应用404（画布节点不动）', elDel.status === 200 && elApplyGone.status === 404);
@@ -352,7 +363,7 @@ async function main() {
     check('MCP initialize 固定协议版本', init.result && init.result.protocolVersion === '2025-06-18');
     const tools = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = tools.result.tools.map(t => t.name);
-    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library', 'list_templates', 'save_template', 'apply_template', 'list_trash', 'restore_trash', 'list_elements', 'save_element', 'apply_element'].every(n => names.includes(n)), names.join(','));
+    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library', 'list_templates', 'save_template', 'apply_template', 'list_trash', 'restore_trash', 'list_elements', 'save_element', 'update_element', 'apply_element'].every(n => names.includes(n)), names.join(','));
     const openTool = tools.result.tools.find(t => t.name === 'open_canvas');
     check('open_canvas 带 MCP Apps ui 资源', openTool._meta.ui.resourceUri === 'ui://memory-node/canvas');
     const res = await mcp({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://memory-node/canvas' } });

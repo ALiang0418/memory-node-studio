@@ -741,8 +741,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && url.pathname === '/api/heartbeat') return sendJson(res, 200, heartbeat(actor.name));
       if (req.method === 'POST' && url.pathname === '/api/kick') return sendJson(res, 200, kickMember(actor.name, body.name));
       if (req.method === 'POST' && url.pathname === '/api/assets') {
-        const m = String(body.dataUrl || '').match(/^data:((?:image|audio)\/[\w.+-]+);base64,([A-Za-z0-9+/=]+)$/);
-        if (!m) return sendJson(res, 400, { error: '需要 dataUrl 图片或音频' });
+        const m = String(body.dataUrl || '').match(/^data:((?:image|audio|video)\/[\w.+-]+);base64,([A-Za-z0-9+/=]+)$/);
+        if (!m) return sendJson(res, 400, { error: '需要 dataUrl 图片、音频或视频' });
         if (m[2].length > 8e6) return sendJson(res, 413, { error: '素材太大（约 6MB 上限）' });
         const id = uid(); db.assets = db.assets || {}; db.assets[id] = { mime: m[1], data: m[2], name: String(body.name || '').slice(0, 120) };
         audit(actor.name, 'upload_asset', body.name || id); saveDb();

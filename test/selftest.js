@@ -231,6 +231,8 @@ async function main() {
     const up = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: png1x1, name: '拖入参考图.png' }) });
     const assetGet = up.data.url ? await fetch(BASE + up.data.url) : null;
     check('拖入图片自托管上传并可取回（/api/assets → /assets/:id 200）', up.status === 201 && !!up.data.url && assetGet && assetGet.status === 200);
+    const upVideo = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: 'data:video/mp4;base64,AAAA', name: '探针.mp4' }) });
+    check('视频自托管上传（/api/assets 接受 video/mp4）', upVideo.status === 201 && !!upVideo.data.url);
     const badUp = await req('/api/assets', { method: 'POST', headers: auth, body: JSON.stringify({ dataUrl: 'data:text/plain;base64,aGk=' }) });
     check('非图片 dataUrl 上传被拒 400', badUp.status === 400);
     check('页面含批量下载源文件（多选逐个下本站文件，外链跳过防跳走画布）', html.includes('id="batchDownload"') && html.includes('downloadableSelected') && html.includes('批量下载源文件') && html.includes('外链跳过'));

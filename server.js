@@ -544,10 +544,28 @@ async function handleMcp(actor, msg, base) {
 
 
 // ---------- 数据导出 / 导入（防免费档临时文件系统丢数据） ----------
-function exportData() {
+function assetManifest() {
+  return Object.entries(db.assets || {}).map(([id, a]) => ({ id, mime: a.mime || '', name: a.name || '', approxBytes: Math.floor(String(a.data || '').length * 3 / 4) }));
+}
+function missingAssetIds() {
+  const have = new Set(Object.keys(db.assets || {}));
+  const refs = new Set();
+  const scan = (v) => { const m = String(v || '').match(/\/assets\/([\w-]+)/g) || []; for (const x of m) refs.add(x.slice(8)); };
+  for (const n of db.nodes) scan(n.url);
+  for (const it of ensureLibrary()) scan(it.url);
+  for (const t of ensureTemplates()) for (const n of (t.nodes || [])) scan(n.url);
+  for (const it of ensureTrash()) scan(it.url);
+  return [...refs].filter(id => !have.has(id));
+}
+function exportData(lite = false) {
+  const manifest = assetManifest();
   return {
     app: 'memory-node-studio', formatVersion: 5, exportedAt: new Date().toISOString(), canvases: db.canvases, library: ensureLibrary(), templates: ensureTemplates(), trash: ensureTrash(),
-    nodes: db.nodes, edges: db.edges, messages: db.messages, assets: db.assets || {},
+    nodes: db.nodes, edges: db.edges, messages: db.messages,
+    // 轻量备份（备份体积治理）：只带资产清单不带文件本体，体积从十几 MB 降到几百 KB；
+    // 它只能在资产文件还在的服务器上恢复结构，灾难恢复仍靠完整备份，别拿轻量当完整。
+    ...(lite ? { lite: true, assets: {}, assetManifest: manifest, liteWarning: '轻量备份不含图片/音频文件本体，只能在资产还在时恢复结构；完整恢复请用完整备份' }
+             : { assets: db.assets || {}, assetManifest: manifest }),
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, createdAt: a.createdAt })),
     // 不导出 tokens / audit：令牌不进备份文件
   };
@@ -586,7 +604,7 @@ function importData(actor, payload, mode) {
     if (data.assets && typeof data.assets === 'object') db.assets = { ...(db.assets || {}), ...data.assets };
     audit(actor, 'import_merge', `+${added.length} 节点`);
     saveDb(); broadcastCanvas();
-    return { ok: true, mode, addedNodes: added.length, totalNodes: db.nodes.length };
+    return { ok: true, mode, addedNodes: added.length, totalNodes: db.nodes.length, lite: !!data.lite, missingAssets: missingAssetIds().length };
   }
   if (importedCanvases) { db.canvases = importedCanvases; db.nodes = nodes; db.edges = edges; if (messages.length) db.messages = messages; }
   else { // 旧版单画布备份：只替换主画布，保留其他画布不丢
@@ -601,7 +619,7 @@ function importData(actor, payload, mode) {
   if (data.assets && typeof data.assets === 'object') db.assets = { ...(db.assets || {}), ...data.assets };
   audit(actor, 'import_replace', `${nodes.length} 节点`);
   saveDb(); broadcastCanvas();
-  return { ok: true, mode: 'replace', totalNodes: db.nodes.length, totalEdges: db.edges.length, canvases: db.canvases.length };
+  return { ok: true, mode: 'replace', totalNodes: db.nodes.length, totalEdges: db.edges.length, canvases: db.canvases.length, lite: !!data.lite, missingAssets: missingAssetIds().length };
 }
 
 // ---------- HTTP 服务 ----------
@@ -630,7 +648,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(mcpAppHtml(url.pathname === '/mcp-app.html' ? base : ''));
     }
     if (req.method === 'GET' && url.pathname === '/health') {
-      ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), library: ensureLibrary().length, templates: ensureTemplates().length, trash: ensureTrash().length, mcpAppsSpec: MCP_APPS_SPEC });
+      ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), library: ensureLibrary().length, templates: ensureTemplates().length, trash: ensureTrash().length, assets: { count: assetManifest().length, approxMB: Math.round(assetManifest().reduce((a,x)=>a+x.approxBytes,0)/104857.6)/10, missing: missingAssetIds().length }, mcpAppsSpec: MCP_APPS_SPEC });
     }
     // 邀请码换短时令牌（限流）
     if (req.method === 'POST' && url.pathname === '/api/join') {
@@ -699,10 +717,11 @@ const server = http.createServer(async (req, res) => {
       if (trashMatch && req.method === 'DELETE') return sendJson(res, 200, deleteTrash(actor.name, trashMatch[1]));
       if (req.method === 'GET' && url.pathname === '/api/audit') return sendJson(res, 200, { audit: db.audit.slice(-200) });
       if (req.method === 'GET' && url.pathname === '/api/export') {
-        audit(actor.name, 'export', `${db.nodes.length} 节点`); saveDb();
-        const body = JSON.stringify(exportData(), null, 2);
+        const lite = url.searchParams.get('lite') === '1';
+        audit(actor.name, lite ? 'export_lite' : 'export', `${db.nodes.length} 节点`); saveDb();
+        const body = JSON.stringify(exportData(lite), null, 2);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
-          'Content-Disposition': `attachment; filename="memory-node-backup-${new Date().toISOString().slice(0,10)}.json"`,
+          'Content-Disposition': `attachment; filename="memory-node-backup${lite ? '-lite' : ''}-${new Date().toISOString().slice(0,10)}.json"`,
           'Access-Control-Allow-Origin': '*' });
         return res.end(body);
       }

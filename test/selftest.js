@@ -203,6 +203,11 @@ async function main() {
     check('导入覆盖恢复成功', imp.status === 200 && imp.data.totalNodes === exp.data.nodes.length);
     const impMerge = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'merge', data: exp.data }) });
     check('导入 merge 不重复加节点', impMerge.status === 200 && impMerge.data.addedNodes === 0);
+    const lite = await req('/api/export?lite=1', { headers: auth });
+    check('轻量备份不含资产本体只带清单', lite.status === 200 && lite.data.lite === true && Object.keys(lite.data.assets || {}).length === 0 && Array.isArray(lite.data.assetManifest) && lite.data.nodes.length === exp.data.nodes.length);
+    const impLite = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: lite.data }) });
+    check('轻量备份导入保留现有资产并报缺失数', impLite.status === 200 && impLite.data.lite === true && typeof impLite.data.missingAssets === 'number');
+    check('页面含轻量备份入口与缺图提醒', html.includes('exportLiteBtn') && html.includes('不含图片/音频文件本体'));
     const canvasAfter = await req('/api/canvas', { headers: auth });
     check('导入后全部画布节点齐全', canvasAfter.data.canvases.reduce((a,c)=>a+c.nodes,0) === exp.data.nodes.length && exp.data.canvases.length >= 2);
     const shotAfter = canvasAfter.data.nodes.find(n => n.title === '镜07 分镜卡');

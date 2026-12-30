@@ -59,7 +59,7 @@ function cleanMeta(meta) {
 }
 
 // ---------- 数据层：JSON + 写队列 + 原子落盘 + .bak ----------
-let db = { canvases: [], nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {}, library: [], templates: [] };
+let db = { canvases: [], nodes: [], edges: [], messages: [], agents: [], tokens: [], audit: [], assets: {}, library: [], templates: [], trash: [] };
 const MAIN_CANVAS_ID = 'main';
 function ensureCanvases() {
   if (!Array.isArray(db.canvases) || !db.canvases.length) db.canvases = [{ id: MAIN_CANVAS_ID, name: '主画布', createdAt: now(), author: '系统' }];
@@ -70,6 +70,22 @@ function ensureCanvases() {
 }
 function ensureLibrary() { if (!Array.isArray(db.library)) db.library = []; return db.library; }
 function ensureTemplates() { if (!Array.isArray(db.templates)) db.templates = []; return db.templates; }
+function ensureTrash() { if (!Array.isArray(db.trash)) db.trash = []; return db.trash; }
+// 历史回收站（学 TapNow History：节点删掉后生成内容还能找回，不等于整画布回滚）
+function cleanTrashItem(it, actor) {
+  const meta = cleanMeta(it && it.meta); meta.protect = false; meta.tlOrder = null; // 恢复后不带防删锁/时间线序；实际花费保留，预算账不丢
+  return {
+    id: String((it && it.id) || uid()), type: NODE_TYPES.includes(it && it.type) ? it.type : 'note',
+    title: String((it && it.title) || '未命名节点').slice(0, 120), content: String((it && it.content) || '').slice(0, 20000),
+    url: it && it.url ? String(it.url).slice(0, 2000) : '', meta,
+    sourceNodeId: it && it.sourceNodeId ? String(it.sourceNodeId).slice(0, 80) : '',
+    sourceCanvasId: it && it.sourceCanvasId ? String(it.sourceCanvasId).slice(0, 80) : '',
+    sourceCanvasName: it && it.sourceCanvasName ? String(it.sourceCanvasName).slice(0, 60) : '',
+    originalStatus: cleanStatus(it && it.originalStatus),
+    deletedBy: String((it && it.deletedBy) || actor || '').slice(0, 60),
+    deletedAt: Number.isFinite(it && it.deletedAt) ? it.deletedAt : now(),
+  };
+}
 // 整组模板（学 TapNow Templates：一组节点+内部连线一起存取，应用不替换现有画布）
 function cleanTemplate(t, actor) {
   const nodesIn = Array.isArray(t && t.nodes) ? t.nodes.slice(0, 100) : [];
@@ -155,7 +171,7 @@ function publicCanvas(canvasId) {
     nodes: db.nodes.filter(n => n.canvasId === cid), edges: db.edges.filter(e => e.canvasId === cid),
     messages: db.messages.filter(m => m.canvasId === cid).slice(-100),
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, lastSeen: a.lastSeen, online: presenceList().includes(a.name), recent: now() - a.lastSeen < 90000 })),
-    online: presenceList(), library: ensureLibrary(), templates: ensureTemplates(),
+    online: presenceList(), library: ensureLibrary(), templates: ensureTemplates(), trash: ensureTrash(),
   };
 }
 
@@ -413,6 +429,39 @@ function deleteTemplate(actor, templateId) {
   audit(actor, 'delete_template', tpl.name); saveDb(); broadcastCanvas();
   return { ok: true };
 }
+// 删节点先存回收站快照（同节点同内容只留最新一份，防撤销/重做反复删堆重复）；最多留 100 个
+function trashNode(actor, node) {
+  ensureTrash(); ensureCanvases();
+  const src = db.canvases.find(c => c.id === node.canvasId);
+  const item = cleanTrashItem({ type: node.type, title: node.title, content: node.content, url: node.url, meta: node.meta,
+    sourceNodeId: node.id, sourceCanvasId: node.canvasId, sourceCanvasName: src ? src.name : '',
+    originalStatus: node.status, deletedBy: actor, deletedAt: now() }, actor);
+  db.trash = db.trash.filter(it => !(it.sourceNodeId === item.sourceNodeId && it.title === item.title && it.content === item.content && (it.url || '') === (item.url || '')));
+  db.trash.unshift(item);
+  if (db.trash.length > 100) db.trash = db.trash.slice(0, 100);
+  return item;
+}
+// 恢复到指定画布（默认原画布）：草稿起步须重新审，不继承已锁/已点头，防绕付费闸门；连线不恢复，要手动重连
+function restoreTrash(actor, itemId, input) {
+  ensureTrash();
+  const it = db.trash.find(x => x.id === itemId);
+  if (!it) throw httpError(404, '回收站里没有这个节点（可能已恢复或彻底删除）');
+  const canvasId = input && input.canvasId ? input.canvasId : it.sourceCanvasId;
+  const node = addNode(actor, { type: it.type, title: it.title, content: it.content, url: it.url,
+    status: 'draft', meta: { ...it.meta, protect: false, tlOrder: null },
+    x: input && input.x, y: input && input.y, canvasId });
+  db.trash = db.trash.filter(x => x.id !== itemId);
+  audit(actor, 'restore_trash', `${it.title} -> ${node.canvasId}`); saveDb(); broadcastCanvas();
+  return node;
+}
+function deleteTrash(actor, itemId) {
+  ensureTrash();
+  const it = db.trash.find(x => x.id === itemId);
+  if (!it) throw httpError(404, '回收站里没有这个节点');
+  db.trash = db.trash.filter(x => x.id !== itemId);
+  audit(actor, 'delete_trash', it.title); saveDb(); broadcastCanvas();
+  return { ok: true };
+}
 // ---------- MCP 工具定义 ----------
 const MCP_TOOLS = [
   { name: 'open_canvas', description: '打开回忆节点创作空间画布（在支持 MCP Apps 的宿主对话内嵌显示）', inputSchema: { type: 'object', properties: {} }, _meta: { ui: { resourceUri: 'ui://memory-node/canvas' } } },
@@ -431,6 +480,8 @@ const MCP_TOOLS = [
   { name: 'list_templates', description: '列出整组模板（一组节点+内部连线，可跨画布复用整套流程）', inputSchema: { type: 'object', properties: {} } },
   { name: 'save_template', description: '把同一画布的多个节点连同内部连线存成整组模板（至少2个，原节点不动）', inputSchema: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, nodeIds: { type: 'array', items: { type: 'string' } } }, required: ['name', 'nodeIds'] } },
   { name: 'apply_template', description: '把整组模板应用到指定画布（整组新增不替换现有内容，全部草稿起步须重新审）', inputSchema: { type: 'object', properties: { templateId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['templateId'] } },
+  { name: 'list_trash', description: '列出历史回收站（删掉的节点快照，可恢复）', inputSchema: { type: 'object', properties: {} } },
+  { name: 'restore_trash', description: '把回收站节点恢复到指定画布（默认原画布，草稿起步须重新审，不继承已锁/已点头）', inputSchema: { type: 'object', properties: { itemId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['itemId'] } },
   { name: 'kick_member', description: '移除成员/agent：作废其全部令牌并断开实时连接（不能移除自己）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
 ];
 function mcpAppHtml(base) {
@@ -478,6 +529,8 @@ async function handleMcp(actor, msg, base) {
         else if (name === 'list_templates') result = ensureTemplates();
         else if (name === 'save_template') result = saveTemplate(actor.name, args);
         else if (name === 'apply_template') result = applyTemplate(actor.name, args.templateId, args);
+        else if (name === 'list_trash') result = ensureTrash();
+        else if (name === 'restore_trash') result = restoreTrash(actor.name, args.itemId, args);
         else if (name === 'kick_member') result = kickMember(actor.name, args.name);
         else return fail(-32602, `未知工具 ${name}`);
         return reply({ content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result });
@@ -493,7 +546,7 @@ async function handleMcp(actor, msg, base) {
 // ---------- 数据导出 / 导入（防免费档临时文件系统丢数据） ----------
 function exportData() {
   return {
-    app: 'memory-node-studio', formatVersion: 4, exportedAt: new Date().toISOString(), canvases: db.canvases, library: ensureLibrary(), templates: ensureTemplates(),
+    app: 'memory-node-studio', formatVersion: 5, exportedAt: new Date().toISOString(), canvases: db.canvases, library: ensureLibrary(), templates: ensureTemplates(), trash: ensureTrash(),
     nodes: db.nodes, edges: db.edges, messages: db.messages, assets: db.assets || {},
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, createdAt: a.createdAt })),
     // 不导出 tokens / audit：令牌不进备份文件
@@ -518,6 +571,7 @@ function importData(actor, payload, mode) {
   const messages = Array.isArray(data.messages) ? data.messages.slice(-500).map(m => ({ id: String(m.id || uid()), author: String(m.author || actor).slice(0,60), text: String(m.text || '').slice(0,2000), at: Number.isFinite(m.at) ? m.at : now(), canvasId: String(m.canvasId || MAIN_CANVAS_ID) })) : [];
   const importedLibrary = Array.isArray(data.library) ? data.library.slice(0, 500).map(it => cleanLibraryItem(it, actor)) : null;
   const importedTemplates = Array.isArray(data.templates) ? data.templates.slice(0, 200).map(t => cleanTemplate(t, actor)).filter(t => t.nodes.length >= 2) : null;
+  const importedTrash = Array.isArray(data.trash) ? data.trash.slice(0, 100).map(it => cleanTrashItem(it, actor)) : null;
   const importedCanvases = Array.isArray(data.canvases) ? data.canvases.filter(c => c && c.id).map(c => ({ id: String(c.id), name: String(c.name || '画布').slice(0, 60), createdAt: Number.isFinite(c.createdAt) ? c.createdAt : now(), author: String(c.author || actor).slice(0, 60) })) : null;
   if (mode === 'merge') {
     if (importedCanvases) for (const c of importedCanvases) if (!db.canvases.find(x => x.id === c.id)) db.canvases.push(c);
@@ -528,6 +582,7 @@ function importData(actor, payload, mode) {
     db.edges.push(...edges.filter(e => !edgeKey.has(e.from + '>' + e.to)));
     if (importedLibrary) { ensureLibrary(); const haveLib = new Set(db.library.map(x => x.id)); db.library.push(...importedLibrary.filter(x => !haveLib.has(x.id))); }
     if (importedTemplates) { ensureTemplates(); const haveTpl = new Set(db.templates.map(x => x.id)); db.templates.push(...importedTemplates.filter(x => !haveTpl.has(x.id))); }
+    if (importedTrash) { ensureTrash(); const haveTrash = new Set(db.trash.map(x => x.id)); db.trash.push(...importedTrash.filter(x => !haveTrash.has(x.id))); db.trash = db.trash.slice(0, 100); }
     if (data.assets && typeof data.assets === 'object') db.assets = { ...(db.assets || {}), ...data.assets };
     audit(actor, 'import_merge', `+${added.length} 节点`);
     saveDb(); broadcastCanvas();
@@ -542,6 +597,7 @@ function importData(actor, payload, mode) {
   ensureCanvases();
   if (importedLibrary) db.library = importedLibrary; // 旧备份没素材库字段时保留现有素材，不误删
   if (importedTemplates) db.templates = importedTemplates; // 旧备份没模板字段时保留现有模板
+  if (importedTrash) db.trash = importedTrash; // 旧备份没回收站字段时保留现有回收站，不误删可恢复节点
   if (data.assets && typeof data.assets === 'object') db.assets = { ...(db.assets || {}), ...data.assets };
   audit(actor, 'import_replace', `${nodes.length} 节点`);
   saveDb(); broadcastCanvas();
@@ -574,7 +630,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(mcpAppHtml(url.pathname === '/mcp-app.html' ? base : ''));
     }
     if (req.method === 'GET' && url.pathname === '/health') {
-      ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), library: ensureLibrary().length, templates: ensureTemplates().length, mcpAppsSpec: MCP_APPS_SPEC });
+      ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), library: ensureLibrary().length, templates: ensureTemplates().length, trash: ensureTrash().length, mcpAppsSpec: MCP_APPS_SPEC });
     }
     // 邀请码换短时令牌（限流）
     if (req.method === 'POST' && url.pathname === '/api/join') {
@@ -628,6 +684,11 @@ const server = http.createServer(async (req, res) => {
       if (tplApply && req.method === 'POST') return sendJson(res, 201, applyTemplate(actor.name, tplApply[1], body));
       const tplMatch = url.pathname.match(/^\/api\/templates\/([\w-]+)$/);
       if (tplMatch && req.method === 'DELETE') return sendJson(res, 200, deleteTemplate(actor.name, tplMatch[1]));
+      if (req.method === 'GET' && url.pathname === '/api/trash') return sendJson(res, 200, { trash: ensureTrash() });
+      const trashRestore = url.pathname.match(/^\/api\/trash\/([\w-]+)\/restore$/);
+      if (trashRestore && req.method === 'POST') return sendJson(res, 201, restoreTrash(actor.name, trashRestore[1], body));
+      const trashMatch = url.pathname.match(/^\/api\/trash\/([\w-]+)$/);
+      if (trashMatch && req.method === 'DELETE') return sendJson(res, 200, deleteTrash(actor.name, trashMatch[1]));
       if (req.method === 'GET' && url.pathname === '/api/audit') return sendJson(res, 200, { audit: db.audit.slice(-200) });
       if (req.method === 'GET' && url.pathname === '/api/export') {
         audit(actor.name, 'export', `${db.nodes.length} 节点`); saveDb();
@@ -688,6 +749,7 @@ const server = http.createServer(async (req, res) => {
       if (nodeMatch && req.method === 'DELETE') {
         const node = db.nodes.find(n => n.id === nodeMatch[1]);
         if (node && node.meta && node.meta.protect === true) return sendJson(res, 403, { error: '这个节点已锁定防误删，先在详情里取消锁定再删' });
+        if (node) trashNode(actor.name, node); // 删了先进历史回收站，刷新/换设备也能恢复
         db.nodes = db.nodes.filter(n => n.id !== nodeMatch[1]);
         db.edges = db.edges.filter(e => e.from !== nodeMatch[1] && e.to !== nodeMatch[1]);
         audit(actor.name, 'delete_node', node ? node.title : nodeMatch[1]); saveDb(); broadcastCanvas();

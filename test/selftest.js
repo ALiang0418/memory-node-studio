@@ -258,7 +258,7 @@ async function main() {
     const libApply = await req('/api/library/' + libSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id, x: 10, y: 20 }) });
     check('素材放到别的画布：草稿起步不继承已点头/实际花费', libApply.status === 201 && libApply.data.canvasId === cv.data.id && libApply.data.status === 'draft' && libApply.data.meta.actualCost === null && libApply.data.meta.model === 'Seedance Mini', JSON.stringify(libApply.data));
     const expLib = await req('/api/export', { headers: auth });
-    check('导出备份含素材库', expLib.status === 200 && Array.isArray(expLib.data.library) && expLib.data.library.length === 1 && expLib.data.formatVersion === 4);
+    check('导出备份含素材库', expLib.status === 200 && Array.isArray(expLib.data.library) && expLib.data.library.length === 1 && expLib.data.formatVersion === 5);
     const oldBackup = { ...expLib.data }; delete oldBackup.library;
     const impOld = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldBackup }) });
     const libAfterOld = await req('/api/library', { headers: auth });
@@ -287,13 +287,38 @@ async function main() {
     const tplApplyGone = await req('/api/templates/' + tplSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({}) });
     check('删模板后应用404（画布节点不动）', tplDel.status === 200 && tplApplyGone.status === 404);
 
+    console.log('[历史回收站]');
+    check('页面含历史回收站（删掉找回/恢复草稿/彻底删除）', html.includes('id="trashBtn"') && html.includes('历史回收站 · 删掉的节点找回') && html.includes('renderTrash') && html.includes('恢复到当前画布') && html.includes('会进历史回收站'));
+    const trashNode = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '误删的定妆图', content: '主角正脸 v2', status: 'locked', meta: { model: 'Seedream', actualCost: 0.13, assetVersion: 'v2' } }) });
+    const trashDel = await req('/api/nodes/' + trashNode.data.id, { method: 'DELETE', headers: auth });
+    const trashList = await req('/api/trash', { headers: auth });
+    const trashItem = (trashList.data.trash || []).find(it => it.title === '误删的定妆图');
+    check('删节点进回收站（带来源画布/删前状态/实际花费保留）', trashDel.status === 200 && !!trashItem && trashItem.sourceCanvasName === '主画布' && trashItem.originalStatus === 'locked' && trashItem.meta.actualCost === 0.13, JSON.stringify(trashItem));
+    const expTrash = await req('/api/export', { headers: auth });
+    check('导出备份含回收站', expTrash.status === 200 && Array.isArray(expTrash.data.trash) && expTrash.data.trash.some(it => it.id === trashItem.id));
+    const oldNoTrash = { ...expTrash.data }; delete oldNoTrash.trash;
+    const impNoTrash = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: oldNoTrash }) });
+    const trashAfterOld = await req('/api/trash', { headers: auth });
+    check('旧备份（无回收站字段）导入不误删回收站', impNoTrash.status === 200 && trashAfterOld.data.trash.some(it => it.id === trashItem.id));
+    const trashRestore = await req('/api/trash/' + trashItem.id + '/restore', { method: 'POST', headers: auth, body: JSON.stringify({ canvasId: cv.data.id, x: 30, y: 40 }) });
+    check('恢复到别的画布：草稿起步不继承已锁，版本号/实际花费保留', trashRestore.status === 201 && trashRestore.data.canvasId === cv.data.id && trashRestore.data.status === 'draft' && trashRestore.data.meta.assetVersion === 'v2' && trashRestore.data.meta.actualCost === 0.13, JSON.stringify(trashRestore.data));
+    const trashRestoreGone = await req('/api/trash/' + trashItem.id + '/restore', { method: 'POST', headers: auth, body: JSON.stringify({}) });
+    check('恢复后回收站快照移除，再恢复404', trashRestoreGone.status === 404);
+    const trashNode2 = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '真不要了', content: '删干净' }) });
+    await req('/api/nodes/' + trashNode2.data.id, { method: 'DELETE', headers: auth });
+    const trashList2 = await req('/api/trash', { headers: auth });
+    const trashItem2 = (trashList2.data.trash || []).find(it => it.title === '真不要了');
+    const trashPurge = await req('/api/trash/' + trashItem2.id, { method: 'DELETE', headers: auth });
+    const trashPurgeGone = await req('/api/trash/' + trashItem2.id + '/restore', { method: 'POST', headers: auth, body: JSON.stringify({}) });
+    check('彻底删除后恢复404', trashPurge.status === 200 && trashPurgeGone.status === 404);
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
     check('MCP initialize 固定协议版本', init.result && init.result.protocolVersion === '2025-06-18');
     const tools = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const names = tools.result.tools.map(t => t.name);
-    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library', 'list_templates', 'save_template', 'apply_template'].every(n => names.includes(n)), names.join(','));
+    check('MCP 工具列表齐全', ['open_canvas', 'register_agent', 'get_canvas', 'add_node', 'connect_nodes', 'send_chat', 'heartbeat', 'kick_member', 'list_library', 'save_to_library', 'apply_library', 'list_templates', 'save_template', 'apply_template', 'list_trash', 'restore_trash'].every(n => names.includes(n)), names.join(','));
     const openTool = tools.result.tools.find(t => t.name === 'open_canvas');
     check('open_canvas 带 MCP Apps ui 资源', openTool._meta.ui.resourceUri === 'ui://memory-node/canvas');
     const res = await mcp({ jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'ui://memory-node/canvas' } });

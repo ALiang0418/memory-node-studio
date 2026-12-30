@@ -498,6 +498,7 @@
         <div class="menuGroup">画布</div>
         <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
+        <button id="trashBtn" title="历史回收站：删掉的节点在这里找回，恢复后草稿起步须重新审">历史回收站 0</button>
         <div class="menuGroup">切换画布</div>
         <div id="canvasMenuList"></div>
         <button id="newCanvasBtn" title="新建一个独立画布（新项目），旧画布完整保留">＋ 新建画布</button>
@@ -586,7 +587,11 @@
   <div id="libraryList"></div>
   <div class="menuGroup" style="margin-top:14px">整组模板 · 一组节点+内部连线一起复用</div>
   <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
-  <div id="templateList"></div></div>
+  <div id="templateList"></div>
+  <div class="menuGroup" id="trashHead" style="margin-top:14px">历史回收站 · 删掉的节点找回</div>
+  <div class="sub">学 TapNow History：节点删掉后先存这里（最多 100 个），刷新、换设备也能恢复；恢复到当前画布、草稿起步须重新审，不继承已锁/已点头，连线要手动重连。彻底删除就真没了。</div>
+  <input id="trashSearch" placeholder="搜回收站标题/内容/来源画布/谁删的" autocomplete="off">
+  <div id="trashList"></div></div>
 <div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；预览里也能标废/取消重跑（点两次确认防误触，只标问题这一格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
@@ -1224,7 +1229,8 @@ function render() {
   renderBatchBar();
   updateHistoryButtons();
   renderChat();
-  if ($('libraryPanel').classList.contains('open')) renderLibrary();
+  $('trashBtn').textContent = '历史回收站 ' + (canvas.trash || []).length;
+  if ($('libraryPanel').classList.contains('open')) { renderLibrary(); renderTrash(); }
   bindNodes();
 }
 let lbList = [], lbId = null, lbFailArmed = null, lbFailTimer = null;
@@ -1451,7 +1457,7 @@ $('dSave').onclick = async () => {
 };
 $('dDelete').onclick = async () => { const n = canvas.nodes.find(x => x.id === selectedId);
   if (n && n.meta && n.meta.protect) { toast('这个节点已锁定防误删，先取消勾选锁定并保存，再删', true); return; }
-  if (selectedId && confirm('删除这个节点？')) { try { await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; } catch (e) { toast(e.message, true); } } };
+  if (selectedId && confirm('删除这个节点？会进历史回收站，工具→历史回收站里能恢复（恢复后草稿起步）。')) { try { await api('/api/nodes/' + selectedId, { method: 'DELETE' }); $('detail').style.display = 'none'; } catch (e) { toast(e.message, true); } } };
 $('dConnect').onclick = () => { connectFrom = selectedId; toast('再点另一个节点完成连线'); };
 $('dImpact').onclick = () => {
   const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
@@ -1686,9 +1692,40 @@ document.addEventListener('keydown', (ev) => {
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (!token || $('join').style.display !== 'none') return;
-  togglePanel('libraryPanel', renderLibrary);
+  togglePanel('libraryPanel', () => { renderLibrary(); renderTrash(); });
 });
-$('libraryBtn').onclick = () => togglePanel('libraryPanel', renderLibrary);
+$('libraryBtn').onclick = () => togglePanel('libraryPanel', () => { renderLibrary(); renderTrash(); });
+/* 历史回收站（学 TapNow History）：删掉的节点快照找回，恢复草稿起步、连线手动重连 */
+function renderTrash() {
+  const q = (($('trashSearch') || {}).value || '').trim().toLowerCase();
+  const items = (canvas.trash || []).filter(it => !q || [it.title, it.content, it.sourceCanvasName, it.deletedBy, LABELS[it.type] || it.type].join(' ').toLowerCase().includes(q));
+  $('trashList').innerHTML = items.length ? items.map(it => `<div class="subjectCard">
+    ${it.url && it.type !== 'audio' && it.type !== 'video' ? `<img src="${esc(it.url)}" alt="" loading="lazy" decoding="async">` : ''}
+    <div style="flex:1;min-width:0"><div class="t">${esc(it.title)}<span class="badge badge-draft">${LABELS[it.type] || it.type}</span>${it.meta && it.meta.assetVersion ? ' <span class="verTag">版 ' + esc(it.meta.assetVersion) + '</span>' : ''}</div>
+    <div class="d">原在「${esc(it.sourceCanvasName || '未知画布')}」· 删前${STATUS_LABELS[it.originalStatus] || '草稿'} · ${esc(it.deletedBy || '')} 删除${metaLine(it) ? ' · ' + esc(metaLine(it)) : ''}<br>${esc(String(it.content || '').slice(0, 90))}</div>
+    ${it.type === 'audio' && it.url ? `<audio src="${esc(it.url)}" controls preload="none" style="width:100%;margin-top:6px"></audio>` : ''}
+    <div class="libActions"><button data-trash-restore="${it.id}" title="恢复到当前画布，草稿起步，审过再锁再连线">恢复到当前画布</button><button data-trash-del="${it.id}" title="彻底删除这份快照，恢复不了">彻底删除</button></div></div></div>`).join('')
+    : '<div class="emptyState">' + ((canvas.trash || []).length ? '没搜到这个节点，换个词试试。' : '回收站是空的。以后删掉的节点先存这里，误删了能找回。') + '</div>';
+  $('trashList').querySelectorAll('[data-trash-restore]').forEach(b => { b.onclick = async () => {
+    try {
+      const node = await api('/api/trash/' + b.dataset.trashRestore + '/restore', { method:'POST', body: JSON.stringify({ canvasId: currentCanvasId, x:(innerWidth/2 - pan.x) / zoom - 110, y:(innerHeight/2 - pan.y) / zoom - 60 }) });
+      selectedId = node.id; $('libraryPanel').classList.remove('open');
+      toast('已恢复到当前画布（草稿）：审过再锁、手动重连线，别直接当定稿生成');
+    } catch (e) { toast(e.message, true); }
+  }; });
+  $('trashList').querySelectorAll('[data-trash-del]').forEach(b => { b.onclick = async () => {
+    if (!confirm('彻底删除这份回收站快照？删了就恢复不了。')) return;
+    try { await api('/api/trash/' + b.dataset.trashDel, { method:'DELETE' }); toast('已彻底删除，恢复不了了'); }
+    catch (e) { toast(e.message, true); }
+  }; });
+}
+$('trashSearch').addEventListener('input', renderTrash);
+$('trashBtn').onclick = () => {
+  const panel = $('libraryPanel');
+  if (!panel.classList.contains('open')) { openPanelOnly('libraryPanel'); panel.classList.add('open'); }
+  renderLibrary(); renderTrash();
+  $('trashHead').scrollIntoView({ behavior:'smooth', block:'start' });
+};
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { const el = $(b.dataset.close); if (el) { el.classList.remove('open'); if (b.dataset.close === 'presencePanel') el.style.display = 'none'; } }; });
 /* 手机底部抽屉下滑收起：只在面板滚到顶、从顶部把手区往下滑时触发，
    不抢面板内滚动/输入；滑过 72px 松手收起，没滑够弹回。桌面端不生效。 */

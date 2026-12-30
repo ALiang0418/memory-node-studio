@@ -33,6 +33,8 @@ const TOOLS = [
   { name: 'save_to_library', description: '把一个节点存入跨画布素材库（快照，原节点不动）', inputSchema: { type: 'object', properties: { nodeId: { type: 'string' } }, required: ['nodeId'] } },
   { name: 'apply_library', description: '把素材放到指定画布（草稿起步，不继承已锁/已点头）', inputSchema: { type: 'object', properties: { itemId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['itemId'] } },
   { name: 'list_templates', description: '列出整组模板（一组节点+内部连线）', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_trash', description: '列出历史回收站（删掉的节点快照，可恢复）', inputSchema: { type: 'object', properties: {} } },
+  { name: 'restore_trash', description: '把回收站节点恢复到指定画布（草稿起步须重新审）', inputSchema: { type: 'object', properties: { itemId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['itemId'] } },
   { name: 'save_template', description: '把同一画布多个节点连同内部连线存成整组模板（至少2个）', inputSchema: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, nodeIds: { type: 'array', items: { type: 'string' } } }, required: ['name', 'nodeIds'] } },
   { name: 'apply_template', description: '把整组模板应用到指定画布（整组新增，全部草稿起步）', inputSchema: { type: 'object', properties: { templateId: { type: 'string' }, canvasId: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } }, required: ['templateId'] } },
   { name: 'kick_member', description: '移除成员/agent：作废其全部令牌并断开实时连接（不能移除自己）', inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
@@ -68,6 +70,8 @@ async function callTool(name, args = {}) {
     case 'list_templates': return (await rest('/api/templates')).templates;
     case 'save_template': return rest('/api/templates', { method: 'POST', body: JSON.stringify(args) });
     case 'apply_template': return rest('/api/templates/' + args.templateId + '/apply', { method: 'POST', body: JSON.stringify(args) });
+    case 'list_trash': return (await rest('/api/trash')).trash;
+    case 'restore_trash': return rest('/api/trash/' + args.itemId + '/restore', { method: 'POST', body: JSON.stringify(args) });
     case 'kick_member': return rest('/api/kick', { method: 'POST', body: JSON.stringify({ name: args.name }) });
     default: throw new Error('未知工具 ' + name);
   }

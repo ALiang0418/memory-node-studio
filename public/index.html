@@ -513,10 +513,11 @@
         <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
         <button id="srtBtn" title="从音频/分镜节点的台词导出字幕 SRT：写了时间码按时间码，没写按镜号顺序和秒数估时，进剪辑软件再校时">导出字幕 SRT</button>
         <button id="srtImportBtn" title="把剪辑软件里校好时间的 SRT 贴回来，按台词匹配写回音频/分镜节点，下次导出直接用真时间码">字幕校时回写</button>
+        <button id="exportGzipBtn" title="推荐：和完整备份内容一样（含全部图片/音频文件），gzip 压缩后体积小约四分之一，导回时选这个 .json.gz 文件原样导入即可">导出压缩完整备份（.json.gz，推荐）</button>
         <button id="exportBtn" title="完整备份：含全部图片/音频文件，体积大但能灾难恢复（防免费档丢数据）">导出完整备份（含文件）</button>
         <button id="exportLiteBtn" title="轻量备份：只存节点/连线/聊天结构和资产清单，不含图片音频本体，体积小；只能在资产还在时恢复结构，不能代替完整备份">导出轻量备份（不含文件）</button>
         <button id="importBtn" title="从备份文件恢复">导入备份</button>
-        <input id="importFile" type="file" accept="application/json,.json" hidden>
+        <input id="importFile" type="file" accept="application/json,.json,.gz,application/gzip" hidden>
         <button id="apiBtn">API 接入</button>
       </div>
     </div>
@@ -832,7 +833,7 @@ async function api(path, opts = {}) {
     }
     else if (path === '/api/edges' && method === 'POST' && data && data.id && !edgeExisted)
       recordHistory({ kind:'createEdge', edge: { ...data } });
-    else if (path === '/api/import' && method === 'POST') { undoStack = []; redoStack = []; updateHistoryButtons(); }
+    else if (path.startsWith('/api/import') && method === 'POST') { undoStack = []; redoStack = []; updateHistoryButtons(); }
   }
   if (!r.ok) {
     // 已在空间内却 401：多半被移除/令牌失效，回登录框（forceLogout 定义在下方，运行时已就绪）
@@ -2315,32 +2316,44 @@ $('apiBtn').onclick = () => {
   navigator.clipboard?.writeText(text).then(() => toast('接入说明已复制，发给她和她的 agent 就行')).catch(() => toast(text));
 };
 
-async function downloadBackup(lite) {
+async function downloadBackup(kind) { // kind: 'gzip' 压缩完整（推荐）/ 'full' 完整 / 'lite' 轻量
   try {
-    toast(lite ? '正在导出轻量备份…' : '正在导出完整备份，文件大要等一下…');
-    const r = await fetch(BASE + '/api/export' + (lite ? '?lite=1' : ''), { headers: { Authorization: 'Bearer ' + token } });
+    toast(kind === 'lite' ? '正在导出轻量备份…' : '正在导出完整备份，文件大要等一下…');
+    const r = await fetch(BASE + '/api/export' + (kind === 'lite' ? '?lite=1' : kind === 'gzip' ? '?gzip=1' : ''), { headers: { Authorization: 'Bearer ' + token } });
     if (!r.ok) throw new Error('导出失败 ' + r.status);
     const blob = await r.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'memory-node-backup' + (lite ? '-lite' : '') + '-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.download = 'memory-node-backup' + (kind === 'lite' ? '-lite' : '') + '-' + new Date().toISOString().slice(0, 10) + (kind === 'gzip' ? '.json.gz' : '.json');
     a.click(); URL.revokeObjectURL(a.href);
     const mb = (blob.size / 1048576).toFixed(blob.size > 1048576 ? 1 : 2);
-    toast(lite ? `轻量备份已下载（${mb} MB，不含图片音频本体，不能代替完整备份）` : `完整备份已下载（${mb} MB），收好它，免费档重启丢数据靠它恢复`);
+    const rawBytes = Number(r.headers.get('x-backup-uncompressed-bytes') || 0);
+    toast(kind === 'lite' ? `轻量备份已下载（${mb} MB，不含图片音频本体，不能代替完整备份）`
+      : kind === 'gzip' && rawBytes ? `压缩完整备份已下载（${mb} MB，未压缩约 ${(rawBytes / 1048576).toFixed(1)} MB），导回时选这个 .json.gz 原样导入`
+      : `完整备份已下载（${mb} MB），收好它，免费档重启丢数据靠它恢复`);
   } catch (e) { toast(e.message, true); }
 }
-$('exportBtn').onclick = () => downloadBackup(false);
-$('exportLiteBtn').onclick = () => downloadBackup(true);
+$('exportGzipBtn').onclick = () => downloadBackup('gzip');
+$('exportBtn').onclick = () => downloadBackup('full');
+$('exportLiteBtn').onclick = () => downloadBackup('lite');
 $('importBtn').onclick = () => $('importFile').click();
 $('importFile').onchange = async (ev) => {
   const file = ev.target.files[0]; ev.target.value = '';
   if (!file) return;
   try {
-    const data = JSON.parse(await file.text());
-    if (data.lite && !confirm('这是轻量备份：不含图片/音频文件本体。\n只有服务器上资产文件还在时，导入才能恢复完整画面；资产已丢的话图会缺。\n确定继续导入？')) return;
+    const buf = await file.arrayBuffer();
+    const isGzip = buf.byteLength > 2 && new Uint8Array(buf)[0] === 0x1f && new Uint8Array(buf)[1] === 0x8b; // 按文件头认，不只看扩展名
+    let data = null;
+    if (!isGzip) data = JSON.parse(new TextDecoder().decode(buf));
+    else if (typeof DecompressionStream === 'function') { // 先本地解开核对是不是轻量备份，上传仍发压缩原件省流量
+      try { data = JSON.parse(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); } catch { data = null; }
+    }
+    if (data && data.lite && !confirm('这是轻量备份：不含图片/音频文件本体。\n只有服务器上资产文件还在时，导入才能恢复完整画面；资产已丢的话图会缺。\n确定继续导入？')) return;
     if (!confirm('导入会用备份覆盖当前画布（节点/连线/聊天），确定？')) return;
-    toast('正在导入…');
-    const r = await api('/api/import', { method: 'POST', body: JSON.stringify({ mode: 'replace', data }) });
+    toast(isGzip ? '正在导入压缩备份…' : '正在导入…');
+    const r = isGzip
+      ? await api('/api/import?mode=replace', { method: 'POST', headers: { 'Content-Type': 'application/gzip', 'Content-Encoding': 'gzip' }, body: buf })
+      : await api('/api/import', { method: 'POST', body: JSON.stringify({ mode: 'replace', data }) });
     toast(r.missingAssets ? `导入完成：${r.totalNodes} 个节点，但有 ${r.missingAssets} 个资产文件缺失（图/音频显示不出来），需要完整备份补回` : `导入成功：${r.totalNodes} 个节点已恢复`, !!r.missingAssets);
   } catch (e) { toast('导入失败：' + e.message, true); }
 };

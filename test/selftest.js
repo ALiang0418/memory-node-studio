@@ -4,6 +4,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 
 const PORT = 18787;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -208,6 +209,16 @@ async function main() {
     const impLite = await req('/api/import', { method: 'POST', headers: auth, body: JSON.stringify({ mode: 'replace', data: lite.data }) });
     check('轻量备份导入保留现有资产并报缺失数', impLite.status === 200 && impLite.data.lite === true && typeof impLite.data.missingAssets === 'number');
     check('页面含轻量备份入口与缺图提醒', html.includes('exportLiteBtn') && html.includes('不含图片/音频文件本体'));
+    const gzRes = await fetch(BASE + '/api/export?gzip=1', { headers: auth });
+    const gzBuf = Buffer.from(await gzRes.arrayBuffer());
+    const gzData = JSON.parse(zlib.gunzipSync(gzBuf).toString('utf8'));
+    check('压缩完整备份是 gzip 且内容与完整备份一致', gzRes.status === 200 && gzBuf[0] === 0x1f && gzBuf[1] === 0x8b && gzData.nodes.length === exp.data.nodes.length && (gzRes.headers.get('content-disposition') || '').includes('.json.gz'));
+    const impGz = await fetch(BASE + '/api/import?mode=replace', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/gzip', 'Content-Encoding': 'gzip' }, body: gzBuf });
+    const impGzData = await impGz.json().catch(() => ({}));
+    check('压缩备份原样上传导回成功', impGz.status === 200 && impGzData.totalNodes === exp.data.nodes.length, JSON.stringify(impGzData));
+    const impBadGz = await fetch(BASE + '/api/import?mode=replace', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/gzip', 'Content-Encoding': 'gzip' }, body: Buffer.from('not-a-gzip') });
+    check('坏压缩包导入被拒 400 不冲画布', impBadGz.status === 400);
+    check('页面含压缩备份入口与 .gz 导入', html.includes('exportGzipBtn') && html.includes('.json.gz') && html.includes("Content-Encoding': 'gzip'"));
     const canvasAfter = await req('/api/canvas', { headers: auth });
     check('导入后全部画布节点齐全', canvasAfter.data.canvases.reduce((a,c)=>a+c.nodes,0) === exp.data.nodes.length && exp.data.canvases.length >= 2);
     const shotAfter = canvasAfter.data.nodes.find(n => n.title === '镜07 分镜卡');

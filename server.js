@@ -14,6 +14,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib'); // 完整备份 gzip 压缩/解压（零依赖，Node 内置）
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -770,10 +771,19 @@ function sendJson(res, status, obj) {
 }
 function readBody(req) {
   return new Promise((resolve) => {
-    let data = '';
-    // 导入备份含自托管资产图会越来越大（2026-12-29 备份已 13MB，旧 10MB 上限导回失败），上限放宽到 80MB
-    req.on('data', c => { data += c; if (data.length > 8e7) req.destroy(); });
-    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch { resolve({}); } });
+    const chunks = []; let size = 0;
+    // 导入备份含自托管资产图会越来越大（2026-12-30 完整备份已约 30MB），上限 80MB；
+    // 压缩备份（Content-Encoding: gzip）上传体积小得多，解压后上限 200MB 防压缩炸弹
+    req.on('data', c => { size += c.length; if (size > 8e7) { req.destroy(); return; } chunks.push(c); });
+    req.on('end', () => {
+      try {
+        let buf = Buffer.concat(chunks);
+        if (!buf.length) return resolve({});
+        if (/gzip/i.test(String(req.headers['content-encoding'] || ''))) buf = zlib.gunzipSync(buf, { maxOutputLength: 2e8 });
+        resolve(JSON.parse(buf.toString('utf8')));
+      } catch { resolve({}); }
+    });
+    req.on('error', () => resolve({}));
   });
 }
 
@@ -865,15 +875,27 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && url.pathname === '/api/audit') return sendJson(res, 200, { audit: db.audit.slice(-200) });
       if (req.method === 'GET' && url.pathname === '/api/export') {
         const lite = url.searchParams.get('lite') === '1';
-        audit(actor.name, lite ? 'export_lite' : 'export', `${db.nodes.length} 节点`); saveDb();
-        const body = JSON.stringify(exportData(lite), null, 2);
+        const gzip = !lite && url.searchParams.get('gzip') === '1';
+        audit(actor.name, lite ? 'export_lite' : gzip ? 'export_gzip' : 'export', `${db.nodes.length} 节点`); saveDb();
+        const body = JSON.stringify(exportData(lite), null, gzip ? 0 : 2);
+        if (gzip) {
+          // 压缩完整备份：内容与完整备份一模一样（含全部文件），只是 gzip 后体积小约四分之一，
+          // 导回时原样上传即可（导入认 .json.gz），别手动解压改名再导也行、两种都认
+          const packed = zlib.gzipSync(Buffer.from(body, 'utf8'), { level: 6 });
+          res.writeHead(200, { 'Content-Type': 'application/gzip',
+            'Content-Disposition': `attachment; filename="memory-node-backup-${new Date().toISOString().slice(0,10)}.json.gz"`,
+            'X-Backup-Uncompressed-Bytes': String(Buffer.byteLength(body)),
+            'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Backup-Uncompressed-Bytes' });
+          return res.end(packed);
+        }
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
           'Content-Disposition': `attachment; filename="memory-node-backup${lite ? '-lite' : ''}-${new Date().toISOString().slice(0,10)}.json"`,
           'Access-Control-Allow-Origin': '*' });
         return res.end(body);
       }
       if (req.method === 'POST' && url.pathname === '/api/import') {
-        return sendJson(res, 200, importData(actor.name, body, body && body.mode === 'merge' ? 'merge' : 'replace'));
+        const mode = (url.searchParams.get('mode') === 'merge' || (body && body.mode === 'merge')) ? 'merge' : 'replace';
+        return sendJson(res, 200, importData(actor.name, body, mode));
       }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'Access-Control-Allow-Origin': '*' });

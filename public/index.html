@@ -464,6 +464,14 @@
     #chat { max-height:min(62dvh, calc(100dvh - 120px)) !important; }
     #timeline { max-height:min(52dvh, calc(100dvh - 120px)) !important; }
     .sheetDragging { transition:none !important; }
+    /* 抽屉两档：默认半展开（上半屏看画布），把手上滑/点按切全展开看长详情，
+       全展开时下滑先回半展开、再下滑才收起，不新增按钮 */
+    .panel, #detail, #presencePanel, #chat, #timeline { transition:transform .22s ease, max-height .25s ease; }
+    .panel.sheetFull, #detail.sheetFull, #presencePanel.sheetFull, #chat.sheetFull, #timeline.sheetFull {
+      max-height:calc(100dvh - 64px) !important; }
+    .panel.sheetFull::before, #detail.sheetFull::before, #presencePanel.sheetFull::before,
+    #chat.sheetFull::before, #timeline.sheetFull::before { width:64px; background:rgba(255,214,120,.75); }
+    .sheetPullUp::before { background:rgba(255,214,120,.9) !important; }
   }
 </style>
 </head>
@@ -1851,16 +1859,16 @@ document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { con
    不抢面板内滚动/输入；滑过 72px 松手收起，没滑够弹回。桌面端不生效。 */
 function closeSheet(id) {
   const el = $(id); if (!el) return;
-  el.classList.remove('open', 'showSimple'); el.style.transform = '';
+  el.classList.remove('open', 'showSimple', 'sheetFull', 'sheetPullUp'); el.style.transform = '';
   if (id === 'detail' || id === 'presencePanel') el.style.display = 'none';
   if (id === 'chat' || id === 'timeline') el.classList.add('forceHide');
   if (id === 'timeline') el.classList.add('tlHidden');
 }
 for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','srtPanel','presencePanel','detail','chat','timeline']) {
   const el = $(sheetId); if (!el) continue;
-  let sheetStartY = null, sheetDy = 0;
+  let sheetStartY = null, sheetDy = 0, sheetStartT = 0;
   el.addEventListener('touchstart', (ev) => {
-    sheetStartY = null; sheetDy = 0;
+    sheetStartY = null; sheetDy = 0; sheetStartT = Date.now();
     if (innerWidth > 860 || ev.touches.length !== 1 || el.scrollTop > 0) return;
     const t = ev.touches[0], r = el.getBoundingClientRect();
     if (t.clientY - r.top > 56) return; /* 只认顶部把手区，内容区照常滚动 */
@@ -1869,14 +1877,20 @@ for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','s
   }, { passive: true });
   el.addEventListener('touchmove', (ev) => {
     if (sheetStartY === null || ev.touches.length !== 1) return;
-    sheetDy = Math.max(0, ev.touches[0].clientY - sheetStartY);
+    sheetDy = ev.touches[0].clientY - sheetStartY;
     if (sheetDy > 4) { el.classList.add('sheetDragging'); el.style.transform = `translateY(${sheetDy}px)`; }
+    else if (sheetDy < -12) el.classList.add('sheetPullUp'); /* 上滑中把手变亮，松手全展开 */
   }, { passive: true });
   const sheetEnd = () => {
     if (sheetStartY === null) return;
-    const shouldClose = sheetDy > 72;
-    sheetStartY = null; sheetDy = 0; el.classList.remove('sheetDragging');
-    if (shouldClose) closeSheet(sheetId); else el.style.transform = '';
+    const dy = sheetDy, quickTap = Math.abs(dy) < 10 && Date.now() - sheetStartT < 350;
+    sheetStartY = null; sheetDy = 0; el.classList.remove('sheetDragging', 'sheetPullUp'); el.style.transform = '';
+    if (quickTap) el.classList.toggle('sheetFull'); /* 点把手在半展开/全展开间切换 */
+    else if (dy < -48) el.classList.add('sheetFull'); /* 上滑全展开看长详情 */
+    else if (dy > 72) {
+      if (el.classList.contains('sheetFull')) el.classList.remove('sheetFull'); /* 全展开先回半展开 */
+      else closeSheet(sheetId);
+    }
   };
   el.addEventListener('touchend', sheetEnd); el.addEventListener('touchcancel', sheetEnd);
 }

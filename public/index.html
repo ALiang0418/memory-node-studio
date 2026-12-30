@@ -562,6 +562,7 @@
       <div class="meta" id="lbMeta"></div>
       <div class="promptLabel">生成词 / 内容</div>
       <div id="lbPrompt"></div>
+      <div style="margin-top:10px"><button id="lbDownload" title="把这一格的源文件下载到本地，文件名用节点标题；只下本站自托管文件，外链不直接下防跳走画布">下载这一格源文件</button></div>
       <div id="lbNav"><button id="lbPrev">← 上一格</button><span id="lbCount"></span><button id="lbNext">下一格 →</button><button id="lbBackGrid">回宫格</button><button id="lbLocate">定位到画布</button><button id="lbFailToggle" title="只标这一格进待重跑清单，不真生成、不花钱；点两次确认防误触">标废重跑</button><span id="lbReviewHint">逐格审：只标问题这一格，其余合格镜头不动；标废点两次确认，防误触。</span><span id="lbFailReasonRow"><input id="lbFailReason" placeholder="为什么废？一句话，如：床位漂移/半支笔敲键盘（可不填，但重跑前没依据）" maxlength="200"><button class="failChip" data-failchip="穿帮">穿帮</button><button class="failChip" data-failchip="变脸/不一致">变脸</button><button class="failChip" data-failchip="动作错">动作错</button><button class="failChip" data-failchip="画面糊/假">画面假</button><button class="failChip" data-failchip="声音错">声音错</button></span></div>
     </div>
   </div>
@@ -646,6 +647,7 @@
   <div class="row">
     <button id="dSave">保存</button>
     <button id="dDuplicate" title="复制一份做变体/改稿（Ctrl+D）：保留上游引用，状态重置草稿，须重新点头">复制节点</button>
+    <button id="dDownload" title="把这个节点的图片/视频/音频源文件下载到电脑/手机做本地备份，文件名用节点标题（学 TapNow 单文件打开节点下载、LibTV 节点工具条下载）；只下本站自托管文件，外链不直接下防跳走画布">下载源文件</button>
     <button id="dLibrary" title="把这个节点存入跨画布素材库（快照，原节点不动；别的画布取用时草稿起步）">存入素材库</button>
     <button id="dDownstream" title="在右边建一个下游节点并自动连线，状态草稿">＋建下游</button>
     <button id="dImpact" title="高亮改这个节点会影响的全部下游（不只直接相连的）">看下游影响</button>
@@ -1276,7 +1278,7 @@ function openLightbox(id, list) {
   nav.classList.toggle('open', idx >= 0 && lbList.length > 1);
   if (idx >= 0) { $('lbCount').textContent = `第 ${idx + 1} / ${lbList.length} 格`; $('lbPrev').disabled = idx === 0; $('lbNext').disabled = idx === lbList.length - 1; }
   $('lbTitle').textContent = n.title;
-  renderLbReview(n);
+  renderLbReview(n); refreshDownloadBtns(n);
   const linked = canvas.edges
     .filter(e => e.from === id || e.to === id)
     .map(e => canvas.nodes.find(x => x.id === (e.from === id ? e.to : e.from)))
@@ -1399,6 +1401,7 @@ function openDetail() {
   $('dRefs').innerHTML = `<b>引用了谁（上游）：</b>${refList(up)}<br><b>被谁引用（下游）：</b>${refList(down)}` +
     `<br><b>改这里会影响全部下游 ${allDown.length} 个</b>${risky ? `（其中 ${risky} 个已锁/已点头/完成，改了要重审，别混用旧结果）` : ''}`;
   $('dRefs').querySelectorAll('[data-ref]').forEach(el => { el.onclick = () => locateNode(el.dataset.ref); });
+  refreshDownloadBtns(n);
   $('dDownstream').textContent = '＋建下游（' + LABELS[NEXT_TYPE[n.type] || 'note'] + '）';
 }
 document.addEventListener('pointermove', (ev) => {
@@ -1876,6 +1879,22 @@ $('statusFilter').onchange = (e) => { statusFilter = e.target.value; render(); }
 $('pinFilter').onchange = (e) => { pinFilter = e.target.value; render(); };
 $('batchClear').onclick = () => { multiIds.clear(); render(); };
 $('batchCompare').onclick = openCompare;
+/* 单节点下载源文件（学 TapNow 单文件打开节点用它自己的下载、LibTV 视频节点工具条下载箭头文件名取节点名）：手机没 Shift 多选也能下单个；只下本站 /assets/，外链提示不跳走画布 */
+function isSelfHosted(n) { return !!(n && n.url && /^\/assets\/[\w-]+$/.test(n.url)); }
+function downloadNodeSource(n) {
+  if (!isSelfHosted(n)) { toast(n && n.url ? '这是外链文件，不直接下载（防点走画布）；先把文件拖上画布存本站再下' : '这个节点还没有图片/视频/音频源文件', true); return; }
+  const a = document.createElement('a');
+  a.href = n.url + '?download=1&name=' + encodeURIComponent(String(n.title || '素材').slice(0, 60));
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('正在下载「' + (n.title || '素材') + '」源文件到本地');
+}
+function refreshDownloadBtns(n) {
+  const d = $('dDownload'); if (d) { d.disabled = !isSelfHosted(n); d.textContent = isSelfHosted(n) ? '下载源文件' : (n && n.url ? '外链文件·不能直接下' : '下载源文件（暂无文件）'); }
+  const l = $('lbDownload'); if (l) { l.disabled = !isSelfHosted(n); l.textContent = isSelfHosted(n) ? '下载这一格源文件' : (n && n.url ? '外链文件·不能直接下' : '下载这一格源文件（暂无文件）'); }
+}
+$('dDownload').onclick = () => { const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
+  if ($('dUrl').value.trim() !== (n.url || '')) { toast('URL 改了还没保存，先点保存再下载，免得下到旧文件', true); return; } downloadNodeSource(n); };
+$('lbDownload').onclick = () => downloadNodeSource(canvas.nodes.find(x => x.id === lbId));
 /* 批量下载源文件（学 TapNow 多选 Download all、LibTV 资产卡下载本地备份）：只下本站 /assets/ 自托管文件，逐个触发并按节点标题命名；外链跳过，防点击跳走画布 */
 function downloadableSelected() {
   const seen = new Set(), out = [];

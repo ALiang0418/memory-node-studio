@@ -381,6 +381,17 @@ async function main() {
     const elApplyGone = await req('/api/elements/' + elSave.data.id + '/apply', { method: 'POST', headers: auth, body: JSON.stringify({}) });
     check('删主体包后应用404（画布节点不动）', elDel.status === 200 && elApplyGone.status === 404);
 
+    console.log('[审片批注]');
+    check('页面含审片批注（贴批注/标已改好/未改标记）', html.includes('id="dCommentAdd"') && html.includes('贴批注') && html.includes('renderComments') && html.includes('标已改好') && html.includes('commentMark') && html.includes('批注对象：'));
+    const cmtTarget = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'video', title: '第2镜成片', content: '产品特写' }) });
+    const cmt = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '批注·第2镜成片', content: '第2秒产品太小，放大并保留校服颜色', status: 'draft', meta: { pin: 'yellow', commentFor: cmtTarget.data.id, commentDone: false } }) });
+    check('批注节点保留 commentFor 指向目标', cmt.status === 201 && cmt.data.meta.commentFor === cmtTarget.data.id && cmt.data.meta.commentDone === false, JSON.stringify(cmt.data).slice(0, 300));
+    const cmtDone = await req('/api/nodes/' + cmt.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ meta: { commentDone: true, pin: 'green' }, version: cmt.data.version }) });
+    check('批注可标已改好且不丢指向', cmtDone.status === 200 && cmtDone.data.meta.commentDone === true && cmtDone.data.meta.commentFor === cmtTarget.data.id);
+    const cmtLib = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: cmt.data.id }) });
+    const cmtLibItem = (cmtLib.data.library || [cmtLib.data]).find(it => it && it.title === '批注·第2镜成片') || cmtLib.data;
+    check('批注存素材库不带批注指向（防串到别的节点）', cmtLib.status === 201 && !(cmtLibItem.meta && cmtLibItem.meta.commentFor), JSON.stringify(cmtLib.data).slice(0, 300));
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

@@ -254,6 +254,17 @@
   #dRefs { font-size:12px; line-height:1.7; color:#b9c2f2; margin-top:10px; }
   #dRefs b { color:#ffd479; }
   #dRefs a { color:#9db4ff; cursor:pointer; text-decoration:underline; }
+  /* 审片批注贴节点旁（学 TapNow 画布批注、LibTV 批注回流改片）：意见跟着镜头走，不在全局聊天里丢 */
+  .commentMark { font-size:11px; color:#ffd479; background:rgba(255,212,121,.14); border-radius:999px; padding:1px 7px; margin-left:6px; white-space:nowrap; }
+  #dCommentBox { margin-top:12px; }
+  #dCommentBox .cHead { font-size:12px; color:#ffd479; line-height:1.6; }
+  #dCommentList { font-size:12px; line-height:1.65; color:#cdd6ff; margin:6px 0; display:grid; gap:6px; }
+  #dCommentList .cItem { background:rgba(255,255,255,.05); border-radius:10px; padding:7px 9px; }
+  #dCommentList .cItem.done { opacity:.55; }
+  #dCommentList .cMeta { color:#93a0d8; font-size:11px; }
+  #dCommentList button { font-size:11px; padding:2px 8px; margin-left:6px; }
+  #dCommentRow { display:flex; gap:6px; }
+  #dCommentText { flex:1; min-width:0; }
   header select { padding:5px 8px; font-size:12px; }
   #searchBox { display:flex; gap:6px; align-items:center; }
   #searchInput { width:150px; padding:5px 9px; font-size:12px; }
@@ -657,6 +668,11 @@
   <select id="dPin"><option value="">无标记</option><option value="red">红 · 待办急</option><option value="yellow">黄 · 待审</option><option value="green">绿 · 可用</option><option value="blue">蓝 · 参考</option></select>
   <label style="display:flex;gap:6px;align-items:center;font-size:13px;color:#cdd6ff"><input type="checkbox" id="dProtect" style="width:auto"> 锁定防误删（锁了删不掉，先取消锁定才能删）</label>
   <div id="dRefs"></div>
+  <div id="dCommentBox">
+    <div class="cHead">审片批注 · 贴在这个节点旁（学 TapNow 批注贴内容旁、LibTV 批注回流改片）</div>
+    <div id="dCommentList"></div>
+    <div id="dCommentRow"><input id="dCommentText" maxlength="300" placeholder="写清改哪儿：如第2秒产品太小，放大并保留校服颜色"><button id="dCommentAdd" title="批注会作为笔记节点贴在这个节点旁边，并发到聊天栏提醒朋友；改好后在这里标已改好">贴批注</button></div>
+  </div>
   <div class="row">
     <button id="dSave">保存</button>
     <button id="dDuplicate" title="复制一份做变体/改稿（Ctrl+D）：保留上游引用，状态重置草稿，须重新点头">复制节点</button>
@@ -1245,10 +1261,12 @@ function render() {
   renderPipeline(); renderTimeline(); $('rerunBtn').textContent = '待重跑 ' + canvas.nodes.filter(n => nodeStatus(n) === 'failed').length;
   $('searchCount').textContent = (searchQuery || statusFilter || pinFilter) ? canvas.nodes.filter(nodeMatches).length + '/' + canvas.nodes.length : '';
   sizeWorld();
+  const openComments = {};
+  for (const c of canvas.nodes) if (c.meta && c.meta.commentFor && !c.meta.commentDone) openComments[c.meta.commentFor] = (openComments[c.meta.commentFor] || 0) + 1;
   const nodesEl = $('nodes');
   nodesEl.innerHTML = canvas.nodes.map(n => `
     <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${multiIds.has(n.id) ? 'multi' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
-      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}
+      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}${openComments[n.id] ? `<span class="commentMark" title="这个节点旁有还没改好的审片批注，点开详情看">💬批注 ${openComments[n.id]} 未改</span>` : ''}
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
       ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
@@ -1265,6 +1283,8 @@ function render() {
   renderChat();
   $('trashBtn').textContent = '历史回收站 ' + (canvas.trash || []).length;
   if ($('libraryPanel').classList.contains('open')) { renderLibrary(); renderTrash(); }
+  const selNode = canvas.nodes.find(n => n.id === selectedId);
+  if (selNode && $('detail').style.display === 'block') renderComments(selNode); // 朋友贴/改批注实时同步到详情，只刷列表不动正在打的字
   bindNodes();
 }
 let lbList = [], lbId = null, lbFailArmed = null, lbFailTimer = null;
@@ -1392,6 +1412,34 @@ function bindNodes() {
     });
   });
 }
+/* 审片批注（学 TapNow 批注贴在内容旁、LibTV 批注回流改片，自有闭环）：
+   批注是贴在目标节点旁的笔记节点（meta.commentFor 指向目标，不连线免得污染上下游/闸门），
+   改好标 commentDone；意见跟着镜头走，朋友下次打开画布还看得见，不在全局聊天里丢。 */
+function commentsFor(id) {
+  return canvas.nodes.filter(x => x.meta && x.meta.commentFor === id)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+function renderComments(n) {
+  const list = commentsFor(n.id);
+  const target = n.meta && n.meta.commentFor ? canvas.nodes.find(x => x.id === n.meta.commentFor) : null;
+  const head = target ? `<div class="cItem">这条是贴在「${esc(target.title)}」旁的批注${n.meta.commentDone ? '（已改好）' : '（还没改好）'}<button data-comment-target="${target.id}">去看原节点</button></div>` : '';
+  $('dCommentList').innerHTML = head + (list.length ? list.map(c => `
+    <div class="cItem ${c.meta.commentDone ? 'done' : ''}">${esc(String(c.content || '').split('\n\n（批注对象：')[0])}
+      <div class="cMeta">${esc(c.author)} · ${c.meta.commentDone ? '已改好' : '未改'}<button data-comment-locate="${c.id}">定位批注</button><button data-comment-toggle="${c.id}">${c.meta.commentDone ? '重新打开' : '标已改好'}</button></div>
+    </div>`).join('') : (target ? '' : '<div class="cItem">还没有批注。审片意见写清改哪儿、保留什么，别只写「感觉不对」。</div>'));
+  $('dCommentList').querySelectorAll('[data-comment-locate],[data-comment-target]').forEach(el => {
+    el.onclick = () => locateNode(el.dataset.commentLocate || el.dataset.commentTarget);
+  });
+  $('dCommentList').querySelectorAll('[data-comment-toggle]').forEach(el => {
+    el.onclick = async () => {
+      const c = canvas.nodes.find(x => x.id === el.dataset.commentToggle); if (!c) return;
+      try {
+        await api('/api/nodes/' + c.id, { method:'PATCH', body: JSON.stringify({ meta:{ commentDone: !c.meta.commentDone, pin: c.meta.commentDone ? 'yellow' : 'green' }, version:c.version }) });
+        toast(c.meta.commentDone ? '批注重新打开了，还没改好' : '批注标已改好，闭环了');
+      } catch (e) { toast(e.message, true); }
+    };
+  });
+}
 function openDetail() {
   const n = canvas.nodes.find(x => x.id === selectedId);
   if (!n) { $('detail').style.display = 'none'; return; }
@@ -1414,6 +1462,7 @@ function openDetail() {
   $('dRefs').innerHTML = `<b>引用了谁（上游）：</b>${refList(up)}<br><b>被谁引用（下游）：</b>${refList(down)}` +
     `<br><b>改这里会影响全部下游 ${allDown.length} 个</b>${risky ? `（其中 ${risky} 个已锁/已点头/完成，改了要重审，别混用旧结果）` : ''}`;
   $('dRefs').querySelectorAll('[data-ref]').forEach(el => { el.onclick = () => locateNode(el.dataset.ref); });
+  renderComments(n);
   refreshDownloadBtns(n);
   $('dDownstream').textContent = '＋建下游（' + LABELS[NEXT_TYPE[n.type] || 'note'] + '）';
 }
@@ -1549,6 +1598,26 @@ $('dDownstream').onclick = async () => {
     selectedId = node.id; toast('下游' + LABELS[type] + '节点建好了，草稿状态，填完再审再点头');
   } catch (e) { toast(e.message, true); }
 };
+/* 贴审片批注：笔记节点落在目标右边、错开已有批注，黄 Pin 待审；
+   同时发聊天栏提醒在线朋友（批注本体在节点旁，聊天只是提醒，丢了也不丢意见） */
+$('dCommentAdd').onclick = async () => {
+  const n = canvas.nodes.find(x => x.id === selectedId); if (!n) return;
+  const text = $('dCommentText').value.trim();
+  if (!text) { toast('先写批注：改哪儿、保留什么，别只写感觉不对', true); $('dCommentText').focus(); return; }
+  try {
+    const k = commentsFor(n.id).length;
+    const node = await api('/api/nodes', { method:'POST', body: JSON.stringify({
+      type:'note', title:('批注·' + n.title).slice(0, 120),
+      content:text + '\n\n（批注对象：' + n.title + '；改好后在该节点详情的审片批注里标已改好）',
+      status:'draft', x:n.x + 300, y:n.y + k * 110,
+      meta:{ pin:'yellow', commentFor:n.id, commentDone:false } }) });
+    $('dCommentText').value = '';
+    try { await api('/api/messages', { method:'POST', body: JSON.stringify({ text:'给「' + n.title + '」贴了审片批注：' + text }) }); } catch { /* 聊天提醒失败不丢批注本体 */ }
+    toast('批注贴在「' + n.title + '」旁边了，改好后在详情里标已改好');
+    selectedId = n.id;
+  } catch (e) { toast(e.message, true); }
+};
+$('dCommentText').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('dCommentAdd').click(); } });
 /* 双击空白快速加节点（学 TapNow/LibTV 双击画布建节点）：菜单选类型，节点落在双击处 */
 let quickAddPos = null;
 function hideQuickAdd() { $('quickAdd').style.display = 'none'; quickAddPos = null; }
@@ -2102,6 +2171,8 @@ function buildPreflight() {
     if (n.url && !/台词|字幕|旁白|歌词/.test(n.content || '') && /配音|旁白/.test((n.title || '') + (n.content || '')))
       s3.push({ text:`配音「${n.title}」没附台词/字幕文本：字幕要和配音一一对应，补上再合成`, id:n.id });
   }
+  const openCmts = canvas.nodes.filter(n => n.meta && n.meta.commentFor && !n.meta.commentDone && byId[n.meta.commentFor]);
+  if (openCmts.length) s3.push({ text:`审片批注 ${openCmts.length} 条还没改好（${openCmts.slice(0, 3).map(c => '「' + byId[c.meta.commentFor].title + '」').join('、')}${openCmts.length > 3 ? '…' : ''}）：先按批注改、标已改好，再谈付费重跑`, id:openCmts[0].meta.commentFor });
   const failed = canvas.nodes.filter(n => nodeStatus(n) === 'failed');
   if (failed.length) { const noReason = failed.filter(n => !(n.meta && n.meta.failReason)).length; const top = failReasonStats(failed)[0]; s3.push({ text:`待重跑 ${failed.length} 个（废片）${noReason ? '，其中 ' + noReason + ' 个没填废片原因' : ''}${top ? '，最多一类是「' + top[0] + '」' + top[1] + ' 个，先查这类根因' : ''}：只改一格只重跑其下游，别整组重 roll` }); }
   return [

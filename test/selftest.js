@@ -225,6 +225,7 @@ async function main() {
     check('导出导入保留 status/meta', !!shotAfter && shotAfter.status === 'approved' && shotAfter.meta.model === 'Seedance Mini' && shotAfter.meta.actualCost === 2.48);
     check('render.yaml 存在且含 free/healthCheck', (() => { try { const y = fs.readFileSync(path.join(__dirname, '..', 'render.yaml'), 'utf8'); return y.includes('plan: free') && y.includes('healthCheckPath: /health') && y.includes('sync: false'); } catch { return false; } })());
     check('页面含小地图/复制节点（副本重置草稿）', html.includes('id="minimap"') && html.includes('renderMinimap') && html.includes('duplicateNode') && html.includes("status:'draft'") && html.includes('不能继承已锁'));
+    check('页面含 Ctrl+C/Ctrl+V 复制粘贴整链（内部连线/草稿起步/截图粘贴优先）', html.includes('id="batchCopy"') && html.includes('id="pasteBtn"') && html.includes('copySelectedNodes') && html.includes('pasteNodes') && html.includes('nodeClipboard') && html.includes('截图后 Ctrl+V 仍优先贴图') && html.includes('粘贴复制的节点 Ctrl+V'));
     check('页面含双击空白加节点/建下游（草稿起步）', html.includes('id="quickAdd"') && html.includes('quickAddPos') && html.includes('NEXT_TYPE') && html.includes('dDownstream') && html.includes('双击画布空白处'));
     check('页面含空状态/头像/导出按钮', html.includes('画布还是空的') && html.includes('avatars') && html.includes('exportBtn'));
     check('页面含时间线拖拽排序持久化（只调顺序不动源节点）', html.includes('byTimeline') && html.includes('saveTimelineOrder') && html.includes('tlOrder') && html.includes('拖片段左右调序'));

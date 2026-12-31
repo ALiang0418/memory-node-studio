@@ -551,6 +551,7 @@
         </div>
         <div class="menuGroup">画布</div>
         <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
+        <button id="pasteBtn" title="把刚复制的节点（Ctrl+C 复制选中/多选，含内部连线）粘贴到当前画布视野中心，全部草稿起步不继承已锁/已点头（学 TapNow 复制粘贴节点）">粘贴复制的节点 Ctrl+V</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
         <button id="notifyBtn" title="朋友/agent 把新的图片/视频/音频放上当前或别的画布时提醒你回来验收（学 LibTV 后台生成完成提醒）；页面关掉收不到，不是手机推送">新结果提醒</button>
         <button id="trashBtn" title="历史回收站：删掉的节点在这里找回，恢复后草稿起步须重新审">历史回收站 0</button>
@@ -593,8 +594,9 @@
   <button id="batchTemplate" title="把选中的一组节点连同内部连线存成整组模板，别的画布一键整组应用（学 TapNow Templates）">存为整组模板</button>
   <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
+  <button id="batchCopy" title="复制选中的一组节点（含内部连线），切到别的画布按 Ctrl+V 整链粘贴成草稿（学 TapNow Ctrl+C/Ctrl+V 复制粘贴节点）">复制所选 Ctrl+C</button>
   <button id="batchClear">取消多选</button>
-  <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；已锁/已点头不批量，逐个点头</span></div>
+  <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；Ctrl+C 复制整链、切画布 Ctrl+V 粘贴；已锁/已点头不批量，逐个点头</span></div>
 <div id="boxSel"></div>
 <div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
 <div id="quickAdd"><div class="qaTitle">在这里放一个节点（Esc 取消）</div></div>
@@ -1811,6 +1813,59 @@ async function duplicateNode() {
   } catch (e) { toast(e.message, true); }
 }
 $('dDuplicate').onclick = duplicateNode;
+/* 复制粘贴整链（学 TapNow Ctrl+C/Ctrl+V 复制粘贴选中节点）：
+   复制多选（或单个选中）含内部连线，切画布粘贴到视野中心，相对位置保留；
+   全部草稿起步，不继承已锁/已点头/实际花费/防删锁/批注指向/废片原因，防绕付费闸门；
+   只存本页内存（切画布不丢，刷新就没了，长期复用走素材库/整组模板） */
+let nodeClipboard = null, pasteBusy = false, pasteCount = 0;
+function copySelectedNodes() {
+  const ids = multiIds.size ? [...multiIds] : (selectedId ? [selectedId] : []);
+  const nodes = ids.map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+  if (!nodes.length) { toast('先点选一个节点，或 Shift 多选一组，再 Ctrl+C 复制', true); return false; }
+  if (nodes.length > 60) { toast('一次最多复制 60 个节点，先缩小选择', true); return false; }
+  const idSet = new Set(nodes.map(n => n.id));
+  nodeClipboard = {
+    nodes: nodes.map(n => { const m = n.meta || {}; return {
+      oldId: n.id, type: n.type, title: n.title, content: n.content || '', url: n.url || '', x: n.x, y: n.y,
+      meta: { model: m.model || '', seconds: Number.isFinite(m.seconds) ? m.seconds : null,
+        estCost: Number.isFinite(m.estCost) ? m.estCost : null, actualCost: null,
+        pin: m.pin || '', protect: false, assetVersion: m.assetVersion || '' } }; }),
+    edges: canvas.edges.filter(e => idSet.has(e.from) && idSet.has(e.to)).map(e => ({ from: e.from, to: e.to, label: e.label || '' })),
+  };
+  pasteCount = 0;
+  toast('已复制 ' + nodes.length + ' 个节点（内部连线 ' + nodeClipboard.edges.length + ' 条）：切到别的画布或本画布按 Ctrl+V 粘贴成草稿；截图后 Ctrl+V 仍优先贴图');
+  return true;
+}
+async function pasteNodes() {
+  if (pasteBusy) return;
+  if (!nodeClipboard || !nodeClipboard.nodes.length) { toast('还没复制节点：先选中节点按 Ctrl+C，再回来粘贴', true); return; }
+  pasteBusy = true;
+  try {
+    const src = nodeClipboard.nodes;
+    const minX = Math.min(...src.map(n => n.x)), maxX = Math.max(...src.map(n => n.x));
+    const minY = Math.min(...src.map(n => n.y)), maxY = Math.max(...src.map(n => n.y));
+    const off = pasteCount * 44;
+    const cx = (innerWidth / 2 - pan.x) / zoom + off, cy = (innerHeight / 2 - pan.y) / zoom + off;
+    const idMap = {}; const created = [];
+    for (const n of src) {
+      const copy = await api('/api/nodes', { method: 'POST', body: JSON.stringify({
+        type: n.type, title: n.title, content: n.content, url: n.url, status: 'draft',
+        x: Math.round(cx + (n.x - (minX + maxX) / 2) - 110), y: Math.round(cy + (n.y - (minY + maxY) / 2) - 40),
+        meta: n.meta }) });
+      idMap[n.oldId] = copy.id; created.push(copy.id);
+    }
+    let edgeOk = 0;
+    for (const e of nodeClipboard.edges) {
+      try { await api('/api/edges', { method: 'POST', body: JSON.stringify({ from: idMap[e.from], to: idMap[e.to], label: e.label }) }); edgeOk++; } catch { /* 连线失败不拖垮整批粘贴 */ }
+    }
+    pasteCount++;
+    multiIds = new Set(created); selectedId = created[0] || null; render();
+    toast('已粘贴 ' + created.length + ' 个节点+内部连线 ' + edgeOk + ' 条（全部草稿，审过再锁再点头；Ctrl+Z 可撤）');
+  } catch (e) { toast(e.message, true); }
+  finally { pasteBusy = false; }
+}
+$('batchCopy').onclick = copySelectedNodes;
+$('pasteBtn').onclick = pasteNodes;
 /* 建下游（学 TapNow 选中节点右侧 + 建下游、LibTV 从节点拉出下一节点）：
    按流水线顺序推下一类型，新节点草稿起步、自动连线，不继承已锁/已点头 */
 const NEXT_TYPE = { idea:'script', script:'asset', asset:'storyboard', storyboard:'prompt', prompt:'video', image:'video', video:'audio', audio:'note', note:'idea' };
@@ -1934,7 +1989,11 @@ document.addEventListener('paste', (ev) => {
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   const files = ev.clipboardData ? [...ev.clipboardData.files] : [];
-  if (!files.length || !token || $('join').style.display !== 'none') return;
+  if (!token || $('join').style.display !== 'none') return;
+  if (!files.length) { // 没文件才粘贴复制的节点，截图/文件粘贴永远优先
+    if (nodeClipboard && nodeClipboard.nodes.length) { ev.preventDefault(); pasteNodes(); }
+    return;
+  }
   ev.preventDefault();
   handleDroppedFiles(files, { x:(innerWidth/2 - pan.x) / zoom - 110, y:(innerHeight/2 - pan.y) / zoom - 60 });
 });
@@ -2325,6 +2384,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('searchInput').focus(); $('searchInput').select(); }
   if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) fitAll();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selectedId && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); duplicateNode(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && (multiIds.size || selectedId) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !String(window.getSelection() || '')) { e.preventDefault(); copySelectedNodes(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); runHistory(e.shiftKey ? 'redo' : 'undo'); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); runHistory('redo'); }
 });

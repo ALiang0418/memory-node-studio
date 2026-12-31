@@ -339,6 +339,16 @@
     border-bottom:1px solid var(--hairline); padding:0 16px; gap:8px; }
   header h1 { font-size:17px; font-weight:650; letter-spacing:-.01em; color:var(--label); }
   #online { color:var(--label-3); font-size:12px; }
+  /* 同步状态常驻（学 TapNow Saving/Saved/Reconnecting 显式状态）：简洁模式也不藏，断线先别改 */
+  #syncState { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--label-2);
+    background:rgba(122,140,255,.12); border-radius:99px; padding:4px 10px; white-space:nowrap; }
+  #syncState::before { content:''; width:8px; height:8px; border-radius:50%; background:#9db4ff; flex:none; }
+  #syncState.saved::before { background:#5ee0a0; }
+  #syncState.saving::before, #syncState.connecting::before { background:#ffd479; animation:syncPulse 1s ease-in-out infinite; }
+  #syncState.offline, #syncState.error { color:#ffb3b3; background:rgba(255,90,90,.16); }
+  #syncState.offline::before, #syncState.error::before { background:#ff6b6b; }
+  @keyframes syncPulse { 50% { opacity:.35; } }
+  @media (max-width:860px) { #syncState { font-size:11px; padding:3px 8px; } }
   button { border-radius:10px; border-color:transparent; background:rgba(122,140,255,.16); color:var(--label);
     min-height:36px; padding:7px 14px; font-size:13px; font-weight:550; transition:background .18s ease, transform .18s ease; }
   button:hover { background:rgba(122,140,255,.28); }
@@ -509,7 +519,7 @@
 <header>
   <div class="brand">
     <h1>回忆节点创作空间</h1>
-    <label class="canvasSwitch" title="点这里切换画布（多项目，每个画布节点独立）"><span class="csLabel">切换画布</span><select id="canvasSelect" aria-label="切换画布"></select></label><span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span>
+    <label class="canvasSwitch" title="点这里切换画布（多项目，每个画布节点独立）"><span class="csLabel">切换画布</span><select id="canvasSelect" aria-label="切换画布"></select></label><span id="avatars" title="在线的人和 agent"></span><span id="online">连接中…</span><span id="syncState" class="connecting" role="status" aria-live="polite" title="同步状态：已同步才算存到服务器；断线重连时先暂停编辑，免得改动丢了还不知道">连接中…</span>
   </div>
   <span class="sp"></span>
   <button id="searchBtn" title="搜索节点">⌕</button><button id="plusBtn" title="放一个节点">＋</button><span id="searchBox"><input id="searchInput" placeholder="搜节点 Ctrl+K" title="搜标题/内容/作者，回车定位第一个，Esc 清除"><span id="searchCount"></span></span>
@@ -885,6 +895,16 @@ async function runHistory(dir) {
     try { canvas = await api('/api/canvas'); render(); } catch { /* 忽略 */ }
   } finally { historyBusy = false; updateHistoryButtons(); }
 }
+let syncPending = 0, syncStateNow = 'connecting';
+function setSyncState(state) {
+  syncStateNow = state;
+  const el = $('syncState'); if (!el) return;
+  const label = { connecting:'连接中…', saved:'已同步', saving:'保存中…', offline:'断线重连中·先别改', error:'保存失败·看提示', idle:'未连接' }[state] || state;
+  el.className = state; el.textContent = label;
+}
+window.addEventListener('offline', () => setSyncState('offline'));
+window.addEventListener('online', () => { if (token) setSyncState('connecting'); });
+window.addEventListener('beforeunload', (e) => { if (syncPending > 0) { e.preventDefault(); e.returnValue = ''; } });
 async function api(path, opts = {}) {
   if (path === '/api/canvas') path = '/api/canvas?canvas=' + encodeURIComponent(currentCanvasId);
   if (opts.method === 'POST' && (['/api/nodes','/api/create','/api/messages'].includes(path) || /^\/api\/(library|templates|elements)\/[\w-]+\/apply$/.test(path)) && opts.body) {
@@ -904,8 +924,17 @@ async function api(path, opts = {}) {
   }
   if (!historyBusy && path === '/api/edges' && method === 'POST' && reqBody)
     edgeExisted = canvas.edges.some(e => e.from === reqBody.from && e.to === reqBody.to);
-  const r = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
-  const data = await r.json().catch(() => ({}));
+  const trackSync = method !== 'GET' && path !== '/api/viewport'; // 视角上报不算保存，免得状态一直闪
+  if (trackSync) { syncPending++; setSyncState('saving'); }
+  let r, data;
+  try {
+    r = await fetch(BASE + path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
+    data = await r.json().catch(() => ({}));
+  } catch (e) {
+    if (trackSync) syncPending = Math.max(0, syncPending - 1);
+    setSyncState('offline'); throw e;
+  }
+  if (trackSync) { syncPending = Math.max(0, syncPending - 1); if (!syncPending) setSyncState(r.ok ? 'saved' : 'error'); }
   if (r.ok && !historyBusy) {
     if ((path === '/api/nodes' || path === '/api/create' || /^\/api\/library\/[\w-]+\/apply$/.test(path)) && method === 'POST' && data && data.id)
       recordHistory({ kind:'createNode', node: JSON.parse(JSON.stringify(data)), parentId: path === '/api/create' ? (reqBody && reqBody.parentId) || null : null });
@@ -2739,7 +2768,7 @@ function forceLogout(msg) {
   if (eventSource) { eventSource.close(); eventSource = null; }
   token = '';
   localStorage.removeItem('mn_token');
-  stopFollow(); $('spotlightPill').style.display = 'none';
+  stopFollow(); $('spotlightPill').style.display = 'none'; setSyncState('idle');
   $('presencePanel').style.display = 'none';
   if (typeof closeTour === 'function') closeTour(false);
   $('join').style.display = 'flex';
@@ -2752,7 +2781,7 @@ function connectEvents() {
   if (eventSource) eventSource.close();
   const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token) + '&canvas=' + encodeURIComponent(currentCanvasId));
   eventSource = es;
-  es.addEventListener('canvas', (ev) => { if (dragging) return; const next = JSON.parse(ev.data);
+  es.addEventListener('canvas', (ev) => { if (!syncPending) setSyncState('saved'); if (dragging) return; const next = JSON.parse(ev.data);
     if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates, next.trash, next.elements]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates, canvas.trash, canvas.elements])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
     canvas = next; render(); });
   es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online;
@@ -2772,8 +2801,8 @@ function connectEvents() {
     $('spotlightDecline').onclick = () => { $('spotlightPill').style.display = 'none'; };
   });
   es.addEventListener('kicked', () => forceLogout('你已被移除出空间'));
-  es.onerror = () => { if (token) $('online').textContent = '连接断开，重连中…'; };
-  es.onopen = () => { /* 重连成功后 canvas 事件会刷新 */ };
+  es.onerror = () => { if (token) { $('online').textContent = '连接断开，重连中…'; setSyncState('offline'); } };
+  es.onopen = () => { if (!syncPending) setSyncState('saved'); };
 }
 async function enter() {
   $('loading').style.display = 'flex';

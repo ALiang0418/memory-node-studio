@@ -427,6 +427,10 @@ async function main() {
     const vpZoomGet = await req('/api/viewport?name=' + encodeURIComponent('ALiang'), { headers: auth });
     check('Spotlight 上报 ok 且缩放钳制到 2.5', vpZoom.status === 200 && vpZoomGet.data.zoom === 2.5);
 
+    console.log('[同步状态]');
+    check('页面含常驻同步状态（已同步/保存中/断线先别改，简洁模式不藏）', html.includes('id="syncState"') && html.includes('setSyncState') && html.includes('断线重连中·先别改') && html.includes('保存中…') && html.includes('已同步') && !html.includes('body.simple #syncState'));
+    check('保存中关页面有拦截、视角上报不闪保存状态', html.includes('beforeunload') && html.includes("path !== '/api/viewport'"));
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

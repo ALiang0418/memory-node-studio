@@ -266,6 +266,7 @@
   .stackMark { display:inline-block; font-size:11px; color:#0e1430; background:#ffd479; border-radius:999px; padding:1px 8px; margin-left:6px; white-space:nowrap; cursor:pointer; font-weight:650; }
   .node.stacked { box-shadow: 6px 6px 0 -1px #232c63, 12px 12px 0 -2px #1a2250, 0 8px 28px #0009; }
   .node.stackDropTarget { border-color:#ffd479; box-shadow:0 0 0 3px #ffd479aa, 6px 6px 0 -1px #6b5518, 0 8px 28px #0009; }
+  .node.stackDragOut { border-color:#7ee2a8; box-shadow:0 0 0 3px #7ee2a8aa, 0 8px 28px #0009; }
   .node.inStackOpen { outline:1px dashed #ffd47988; outline-offset:3px; }
   .commentMark { font-size:11px; color:#ffd479; background:rgba(255,212,121,.14); border-radius:999px; padding:1px 7px; margin-left:6px; white-space:nowrap; }
   #dCommentBox { margin-top:12px; }
@@ -1072,6 +1073,18 @@ function stackDropTargetAt(wx, wy, dragIds) {
   }
   return null;
 }
+/* 展开堆后把单个成员拖远出堆、剩一个自动散堆（学 TapNow Stack 从画廊拖单个出来：
+   只清堆标记不改内容连线状态；要拖够远才算出堆，免得在原位附近挪一下就误散，Ctrl+Z 可撤） */
+function stackDragOut(node, origX, origY) {
+  const sid = node.meta && node.meta.stackId;
+  if (!sid || !expandedStacks.has(sid)) return null;
+  const members = stackGroups().get(sid) || [];
+  if (members.length < 2 || members[0].id === node.id) return null; // 代表卡拖动是挪整堆锚点，不出堆
+  if (Math.hypot(node.x - origX, node.y - origY) < 300) return null; // 没拖够远，只是堆内挪位
+  const rep = members[0];
+  if (Math.hypot((node.x + 110) - (rep.x + 110), (node.y + 40) - (rep.y + 40)) < 460) return null; // 还在堆附近
+  return { sid, label: (node.meta && node.meta.stackLabel) || '一堆', members };
+}
 function renderEdges() {
   const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
   const stackHidden = stackHiddenIds();
@@ -1420,7 +1433,7 @@ function render() {
   for (const [sid, list] of stacks) if (list.length >= 2) list.forEach((m, i) => stackInfo[m.id] = { sid, count: list.length, label: (list[0].meta && list[0].meta.stackLabel) || '', isRep: i === 0, open: expandedStacks.has(sid) });
   nodesEl.innerHTML = canvas.nodes.filter(n => !stackHidden.has(n.id)).map(n => `
     <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${multiIds.has(n.id) ? 'multi' : ''} ${stackInfo[n.id] && stackInfo[n.id].isRep && !stackInfo[n.id].open ? 'stacked' : ''} ${stackInfo[n.id] && stackInfo[n.id].open ? 'inStackOpen' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
-      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}${stackInfo[n.id] && stackInfo[n.id].isRep ? `<span class="stackMark" data-stack-toggle="${esc(stackInfo[n.id].sid)}" title="这一堆共 ${stackInfo[n.id].count} 个节点收在一起，只改排布不改内容和连线；点徽章${stackInfo[n.id].open ? '收起' : '展开看全部，展开后都在原位'}">🗂 ${esc(stackInfo[n.id].label || '一堆')} · ${stackInfo[n.id].count} 个 · ${stackInfo[n.id].open ? '点收起' : '点展开'}</span>` : ''}${openComments[n.id] ? `<span class="commentMark" title="这个节点旁有还没改好的审片批注，点开详情看">💬批注 ${openComments[n.id]} 未改</span>` : ''}
+      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}${stackInfo[n.id] && stackInfo[n.id].isRep ? `<span class="stackMark" data-stack-toggle="${esc(stackInfo[n.id].sid)}" title="这一堆共 ${stackInfo[n.id].count} 个节点收在一起，只改排布不改内容和连线；点徽章${stackInfo[n.id].open ? '收起' : '展开看全部，展开后都在原位'}">🗂 ${esc(stackInfo[n.id].label || '一堆')} · ${stackInfo[n.id].count} 个 · ${stackInfo[n.id].open ? '点收起，展开后把成员拖远可出堆' : '点展开'}</span>` : ''}${openComments[n.id] ? `<span class="commentMark" title="这个节点旁有还没改好的审片批注，点开详情看">💬批注 ${openComments[n.id]} 未改</span>` : ''}
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
       ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
@@ -1771,6 +1784,11 @@ document.addEventListener('pointermove', (ev) => {
         if (drop) { const el = document.querySelector(`.node[data-id="${drop.repId}"]`); if (el) el.classList.add('stackDropTarget'); }
       }
       dragging.dropStack = drop;
+      const g0 = (dragging.group || [])[0];
+      const dragOut = (!drop && (dragging.group || []).length === 1 && g0) ? stackDragOut(node, g0.origX, g0.origY) : null;
+      dragging.dragOutStack = dragOut;
+      const selfEl = document.querySelector(`.node[data-id="${node.id}"]`);
+      if (selfEl) selfEl.classList.toggle('stackDragOut', !!dragOut);
       if (!dragging.raf) dragging.raf = requestAnimationFrame(() => { dragging.raf = null; renderEdges(); }); }
   } else if (panning) {
     pan.x = ev.clientX - panning.dx; pan.y = ev.clientY - panning.dy;
@@ -1804,7 +1822,21 @@ document.addEventListener('pointerup', async () => {
         }
         if (ok) { expandedStacks.delete(drop.sid); multiIds.clear(); toast('已把 ' + ok + ' 个加入「' + drop.label + '」堆（点黄徽章展开，Ctrl+Z 可撤）'); try { canvas = await api('/api/canvas'); } catch {} render(); }
       }
+    } else if (dragging.dragOutStack) { // 展开后拖远单个成员：出堆；堆里只剩一个时自动散堆
+      const out = dragging.dragOutStack;
+      const targets = out.members.length === 2 ? out.members : out.members.filter(m => m.id === dragging.id);
+      let ok = 0;
+      for (const n of targets) {
+        try { const r = await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ meta: { stackId: '', stackLabel: '' }, version: n.version }) }); if (r && r.version) n.version = r.version; ok++; }
+        catch (e) { toast('「' + n.title + '」出堆失败：' + e.message, true); }
+      }
+      if (ok) {
+        if (out.members.length === 2) expandedStacks.delete(out.sid);
+        toast(out.members.length === 2 ? '已拖出「' + out.label + '」堆，剩一个自动散堆（Ctrl+Z 可撤）' : '已把这个节点拖出「' + out.label + '」堆（Ctrl+Z 可撤）');
+        try { canvas = await api('/api/canvas'); } catch {} render();
+      }
     }
+    document.querySelectorAll('.node.stackDragOut').forEach(el => el.classList.remove('stackDragOut'));
   }
   if (boxSelecting) finishBoxSelect();
   dragging = null; panning = null;

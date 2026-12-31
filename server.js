@@ -241,6 +241,16 @@ function broadcastCanvas() {
   }
 }
 setInterval(() => broadcast('ping', { at: now(), online: presenceList() }), 25000).unref();
+// 跟随队友视角/Spotlight（学 TapNow Follow/Spotlight me）：只同步视口中心+缩放，不选不动不改节点；
+// 视口只存内存不落盘、不进备份，重启后等对方挪一下就有。
+const lastViewports = new Map(); // canvasId\nname -> {cx,cy,zoom,at}
+function broadcastViewport(event, data, exceptName) {
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const [res, client] of [...sseClients.entries()]) {
+    if (client.canvasId !== data.canvasId || client.name === exceptName) continue;
+    try { res.write(payload); } catch { sseClients.delete(res); }
+  }
+}
 
 // ---------- 鉴权：邀请码换短时令牌 + 限流 ----------
 const joinAttempts = new Map(); // ip -> [timestamps of failures]
@@ -934,6 +944,19 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && url.pathname === '/api/agents') return sendJson(res, 200, registerAgent(body.name, body.platform));
       if (req.method === 'POST' && url.pathname === '/api/heartbeat') return sendJson(res, 200, heartbeat(actor.name));
       if (req.method === 'POST' && url.pathname === '/api/kick') return sendJson(res, 200, kickMember(actor.name, body.name));
+      if (req.method === 'POST' && url.pathname === '/api/viewport') {
+        const cx = Number(body.cx), cy = Number(body.cy), zoom = Number(body.zoom);
+        if (![cx, cy, zoom].every(Number.isFinite) || Math.abs(cx) > 1e7 || Math.abs(cy) > 1e7 || zoom <= 0) return sendJson(res, 400, { error: '视口坐标不对' });
+        const vp = { name: actor.name, canvasId: resolveCanvasId(body.canvasId), cx, cy, zoom: Math.min(2.5, Math.max(0.08, zoom)), at: now() };
+        lastViewports.set(vp.canvasId + '\n' + vp.name, vp);
+        broadcastViewport(body.spotlight ? 'spotlight' : 'viewport', vp, actor.name);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/viewport') {
+        const vp = lastViewports.get(resolveCanvasId(url.searchParams.get('canvas')) + '\n' + String(url.searchParams.get('name') || ''));
+        if (!vp) return sendJson(res, 404, { error: '对方还没报过视角，等他挪一下画布' });
+        return sendJson(res, 200, vp);
+      }
       if (req.method === 'POST' && url.pathname === '/api/assets') {
         const m = String(body.dataUrl || '').match(/^data:((?:image|audio|video)\/[\w.+-]+);base64,([A-Za-z0-9+/=]+)$/);
         if (!m) return sendJson(res, 400, { error: '需要 dataUrl 图片、音频或视频' });

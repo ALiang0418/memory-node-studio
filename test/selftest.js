@@ -393,6 +393,20 @@ async function main() {
     const cmtLibItem = (cmtLib.data.library || [cmtLib.data]).find(it => it && it.title === '批注·第2镜成片') || cmtLib.data;
     check('批注存素材库不带批注指向（防串到别的节点）', cmtLib.status === 201 && !(cmtLibItem.meta && cmtLibItem.meta.commentFor), JSON.stringify(cmtLib.data).slice(0, 300));
 
+    console.log('[跟随视角 / Spotlight]');
+    check('页面含跟随视角（跟随/停止/邀请大家看这里/自己挪就停）', html.includes('id="followPill"') && html.includes('跟随视角') && html.includes('邀请大家看这里') && html.includes('startFollow') && html.includes('自己挪画布就停') && html.includes('spotlightPill'));
+    const vpPost = await req('/api/viewport', { method: 'POST', headers: auth, body: JSON.stringify({ cx: 1234, cy: 567, zoom: 0.8 }) });
+    check('上报视角 ok（只同步视口不落盘）', vpPost.status === 200 && vpPost.data.ok === true);
+    const vpGet = await req('/api/viewport?name=' + encodeURIComponent('ALiang'), { headers: auth });
+    check('取对方最近视角（中心+缩放对得上）', vpGet.status === 200 && vpGet.data.cx === 1234 && vpGet.data.cy === 567 && vpGet.data.zoom === 0.8 && vpGet.data.canvasId === 'main', JSON.stringify(vpGet.data));
+    const vpBad = await req('/api/viewport', { method: 'POST', headers: auth, body: JSON.stringify({ cx: 'x', cy: 1, zoom: 1 }) });
+    check('乱坐标上报视角被拒400', vpBad.status === 400);
+    const vpNone = await req('/api/viewport?name=' + encodeURIComponent('没报过的人'), { headers: auth });
+    check('没报过视角的人取视角404有提示', vpNone.status === 404 && /挪一下/.test(vpNone.data.error || ''));
+    const vpZoom = await req('/api/viewport', { method: 'POST', headers: auth, body: JSON.stringify({ cx: 0, cy: 0, zoom: 99, spotlight: true }) });
+    const vpZoomGet = await req('/api/viewport?name=' + encodeURIComponent('ALiang'), { headers: auth });
+    check('Spotlight 上报 ok 且缩放钳制到 2.5', vpZoom.status === 200 && vpZoomGet.data.zoom === 2.5);
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

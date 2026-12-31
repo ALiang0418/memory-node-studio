@@ -115,7 +115,7 @@
     font-size:12px; font-weight:700; color:#0b1026; border:2px solid #0b1026; }
   .avatar.agent { border-radius:8px; }
   /* 在线成员面板（移除/踢人） */
-  #presencePanel { position:fixed; left:14px; top:106px; z-index:40; width:280px; max-width:calc(100vw - 28px);
+  #presencePanel { position:fixed; left:14px; top:106px; z-index:40; width:320px; max-width:calc(100vw - 28px);
     background:#121838f5; border:1px solid #4a5ac0; border-radius:16px; padding:12px; display:none; box-shadow:0 12px 40px #000a; }
   #presencePanel h3 { margin:0 0 8px; font-size:14px; }
   .memberRow { display:flex; align-items:center; gap:8px; padding:6px 2px; font-size:13px; }
@@ -123,6 +123,12 @@
   .memberRow .kind { color:#7f8cd6; font-size:11px; }
   .kickBtn { background:#3a1626; border-color:#c04a4a; padding:4px 10px; font-size:12px; }
   .kickBtn:hover { background:#52203a; }
+  .followBtn { padding:4px 10px; font-size:12px; white-space:nowrap; }
+  #followPill, #spotlightPill { position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+    z-index:57; display:none; align-items:center; gap:10px; max-width:calc(100vw - 28px);
+    background:#121838f5; border:1px solid #ffd479; border-radius:999px; padding:8px 8px 8px 16px;
+    font-size:13px; color:#e8ecff; box-shadow:0 12px 40px #000a; white-space:nowrap; }
+  #followPill button, #spotlightPill button { border-radius:999px; padding:5px 12px; font-size:12px; }
   /* 空状态引导 */
   #empty { position:fixed; left:50%; top:42%; transform:translate(-50%,-50%); z-index:15; text-align:center;
     color:#aab6ff; pointer-events:none; max-width:min(440px, calc(100vw - 40px)); display:none; }
@@ -579,7 +585,9 @@
 <div id="tour" role="dialog" aria-label="新手引导"><h3 id="tourTitle"></h3><p id="tourBody"></p>
   <div class="tourFoot"><span class="tourDots" id="tourDots"></span>
   <button id="tourSkip">跳过</button><button id="tourPrev">上一步</button><button id="tourNext">下一步</button></div></div>
-<div id="presencePanel"><div class="panelHead"><h3>在线成员</h3><button class="panelClose" data-close="presencePanel" title="关闭" aria-label="关闭">✕</button></div><div id="memberList"></div></div>
+<div id="presencePanel"><div class="panelHead"><h3>在线成员</h3><button class="panelClose" data-close="presencePanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">讲到哪看到哪：点「跟随视角」你的画布会跟着对方挪（只同步视角，不动节点）；自己一挪画布就自动停。点自己的「邀请大家看这里」，在线朋友可选择跟过来看。</div><div id="memberList"></div></div>
+<div id="followPill"><span id="followText"></span><button id="followStop">停止跟随</button></div>
+<div id="spotlightPill"><span id="spotlightText"></span><button id="spotlightAccept">跟随他看</button><button id="spotlightDecline">不用</button></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
 <div id="canvasWrap"><div id="world"><svg id="edges"></svg><div id="nodes"></div><svg id="edgeLabels"></svg></div></div>
@@ -749,7 +757,42 @@ let searchQuery = '', statusFilter = '', pinFilter = '';
 let multiIds = new Set();
 let highlightIds = null, highlightSubject = null;
 let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null, zoom = 1;
-function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; if (typeof renderMinimap === 'function') renderMinimap(); }
+/* 跟随队友视角/Spotlight（学 TapNow Follow/Spotlight me，自有实现）：
+   只同步视口中心+缩放，不选不动不改节点；自己一挪画布自动停，防被拽着走。 */
+let followingName = null, applyingRemoteViewport = false, viewportTimer = null, lastViewportSent = '';
+function currentViewport() { return { canvasId: currentCanvasId, cx: (innerWidth/2 - pan.x)/zoom, cy: (innerHeight/2 - pan.y)/zoom, zoom }; }
+function sendViewport(spotlight = false) {
+  if (!token || !myName) return;
+  const vp = currentViewport(); const key = JSON.stringify(vp);
+  if (!spotlight && key === lastViewportSent) return;
+  lastViewportSent = key;
+  api('/api/viewport', { method:'POST', body: JSON.stringify({ ...vp, spotlight }) }).catch(() => {});
+}
+function scheduleViewport() { clearTimeout(viewportTimer); viewportTimer = setTimeout(() => sendViewport(false), 250); }
+function applyRemoteViewport(vp) {
+  applyingRemoteViewport = true;
+  zoom = Math.min(2.5, Math.max(0.08, Number(vp.zoom) || 1));
+  pan.x = innerWidth/2 - Number(vp.cx)*zoom; pan.y = innerHeight/2 - Number(vp.cy)*zoom;
+  applyView(); applyingRemoteViewport = false;
+}
+function stopFollow(reason) {
+  if (!followingName) return;
+  followingName = null; $('followPill').style.display = 'none';
+  if (reason) toast(reason);
+  if (typeof renderPresence === 'function') renderPresence();
+}
+async function startFollow(name, knownVp) {
+  let vp = knownVp;
+  if (!vp) { try { vp = await api('/api/viewport?canvas=' + encodeURIComponent(currentCanvasId) + '&name=' + encodeURIComponent(name)); }
+    catch (e) { toast(e.message, true); return; } }
+  followingName = name;
+  $('followText').textContent = '正在跟随「' + name + '」的视角 · 自己挪画布就停';
+  $('followPill').style.display = 'flex';
+  applyRemoteViewport(vp); renderPresence();
+  toast('已跟随「' + name + '」的视角，只看他看的地方，不动节点');
+}
+function applyView(){ $('world').style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; if (typeof renderMinimap === 'function') renderMinimap();
+  if (!applyingRemoteViewport) { if (followingName) stopFollow('你自己挪了画布，已停止跟随'); scheduleViewport(); } }
 let mmBounds = null;
 function renderMinimap() {
   const mm = $('minimap'); if (!mm) return;
@@ -904,13 +947,20 @@ function renderPresence() {
     (rows.length ? rows.map(m => `
     <div class="memberRow">${avatarHtml(m.name, m.agent)}
       <span class="who">${esc(m.name)}${m.name === myName ? '（你）' : ''} <span class="kind">${esc(m.kind)}</span></span>
-      ${m.name === myName ? '' : `<button class="kickBtn" data-kick="${esc(m.name)}">移除</button>`}
+      ${m.name === myName ? '<button class="followBtn" data-spotlight="1" title="邀请在线朋友跟随你的视角看你正在讲的地方">邀请大家看这里</button>'
+        : `<button class="followBtn" data-follow="${esc(m.name)}">${followingName === m.name ? '停止跟随' : '跟随视角'}</button><button class="kickBtn" data-kick="${esc(m.name)}">移除</button>`}
     </div>`).join('') : '<div class="emptyState">现在没人连着</div>') +
     (recentAgents.length ? `<div class="menuGroup">最近活跃的 agent（不算在线）</div>` + recentAgents.map(a => `
     <div class="memberRow">${avatarHtml(a.name, true)}
       <span class="who">${esc(a.name)} <span class="kind">agent${a.platform ? ' · ' + esc(a.platform) : ''} · 最近活跃</span></span>
       <button class="kickBtn" data-kick="${esc(a.name)}">移除</button>
     </div>`).join('') : '');
+  document.querySelectorAll('[data-follow]').forEach(btn => {
+    btn.onclick = () => { const n = btn.dataset.follow; if (followingName === n) stopFollow('已停止跟随'); else startFollow(n); };
+  });
+  document.querySelectorAll('[data-spotlight]').forEach(btn => {
+    btn.onclick = () => { sendViewport(true); toast('已邀请在线朋友看你这里，他们点「跟随他看」才会过来'); };
+  });
   document.querySelectorAll('[data-kick]').forEach(btn => {
     btn.onclick = async () => {
       const name = btn.dataset.kick;
@@ -2615,6 +2665,7 @@ function forceLogout(msg) {
   if (eventSource) { eventSource.close(); eventSource = null; }
   token = '';
   localStorage.removeItem('mn_token');
+  stopFollow(); $('spotlightPill').style.display = 'none';
   $('presencePanel').style.display = 'none';
   if (typeof closeTour === 'function') closeTour(false);
   $('join').style.display = 'flex';
@@ -2630,7 +2681,22 @@ function connectEvents() {
   es.addEventListener('canvas', (ev) => { if (dragging) return; const next = JSON.parse(ev.data);
     if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates, next.trash, next.elements]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates, canvas.trash, canvas.elements])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
     canvas = next; render(); });
-  es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online; renderPresenceOnly(); });
+  es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online;
+    if (followingName && !canvas.online.includes(followingName)) stopFollow('「' + followingName + '」下线了，已停止跟随');
+    renderPresenceOnly(); });
+  es.addEventListener('viewport', (ev) => { const vp = JSON.parse(ev.data);
+    if (followingName && vp.name === followingName && vp.canvasId === currentCanvasId) applyRemoteViewport(vp); });
+  let spotlightInvite = null;
+  es.addEventListener('spotlight', (ev) => { const vp = JSON.parse(ev.data);
+    if (vp.name === myName || vp.canvasId !== currentCanvasId) return;
+    spotlightInvite = vp;
+    $('spotlightText').textContent = '「' + vp.name + '」邀请你看他正在讲的地方';
+    $('spotlightPill').style.display = 'flex';
+    clearTimeout(window.__spotlightTimer);
+    window.__spotlightTimer = setTimeout(() => { $('spotlightPill').style.display = 'none'; }, 30000);
+    $('spotlightAccept').onclick = () => { $('spotlightPill').style.display = 'none'; startFollow(vp.name, vp); };
+    $('spotlightDecline').onclick = () => { $('spotlightPill').style.display = 'none'; };
+  });
   es.addEventListener('kicked', () => forceLogout('你已被移除出空间'));
   es.onerror = () => { if (token) $('online').textContent = '连接断开，重连中…'; };
   es.onopen = () => { /* 重连成功后 canvas 事件会刷新 */ };
@@ -2640,12 +2706,13 @@ async function enter() {
   try {
     canvas = await api('/api/canvas');
     $('join').style.display = 'none';
-    render(); connectEvents();
+    render(); connectEvents(); lastViewportSent = ''; sendViewport(false);
     toast('进来啦，' + (myName || '朋友'));
     try { if (!localStorage.getItem('mn_tour_done')) openTour(); } catch {}
   } finally { $('loading').style.display = 'none'; }
 }
 
+$('followStop').onclick = () => stopFollow('已停止跟随');
 $('fitBtn').onclick = fitAll;
 $('undoBtn').onclick = () => runHistory('undo');
 $('redoBtn').onclick = () => runHistory('redo');
@@ -2696,12 +2763,13 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('tools
 $('chatBtn').onclick = () => { const el = $('chat'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('chat'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };
 $('createToggleBtn').onclick = () => { const el = $('createBar'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('createBar'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };
 async function switchCanvas(id) {
+  stopFollow(); $('spotlightPill').style.display = 'none';
   currentCanvasId = id;
   try { localStorage.setItem('mn_canvas', id); } catch {}
   selectedId = null; multiIds = new Set(); undoStack = []; redoStack = [];
   $('detail').style.display = 'none';
   canvas = await api('/api/canvas'); render(); fitAll();
-  connectEvents();
+  connectEvents(); lastViewportSent = ''; sendViewport(false);
 }
 $('canvasSelect').onchange = () => switchCanvas($('canvasSelect').value).catch(e => toast(e.message, true));
 $('newCanvasBtn').onclick = async () => {

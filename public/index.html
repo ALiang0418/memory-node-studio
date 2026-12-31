@@ -124,11 +124,13 @@
   .kickBtn { background:#3a1626; border-color:#c04a4a; padding:4px 10px; font-size:12px; }
   .kickBtn:hover { background:#52203a; }
   .followBtn { padding:4px 10px; font-size:12px; white-space:nowrap; }
-  #followPill, #spotlightPill { position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+  #followPill, #spotlightPill, #arrivalPill { position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%);
     z-index:57; display:none; align-items:center; gap:10px; max-width:calc(100vw - 28px);
     background:#121838f5; border:1px solid #ffd479; border-radius:999px; padding:8px 8px 8px 16px;
     font-size:13px; color:#e8ecff; box-shadow:0 12px 40px #000a; white-space:nowrap; }
-  #followPill button, #spotlightPill button { border-radius:999px; padding:5px 12px; font-size:12px; }
+  #followPill button, #spotlightPill button, #arrivalPill button { border-radius:999px; padding:5px 12px; font-size:12px; }
+  #arrivalPill { white-space:normal; border-radius:20px; bottom:calc(64px + env(safe-area-inset-bottom)); }
+  #arrivalText { min-width:0; line-height:1.45; }
   /* 空状态引导 */
   #empty { position:fixed; left:50%; top:42%; transform:translate(-50%,-50%); z-index:15; text-align:center;
     color:#aab6ff; pointer-events:none; max-width:min(440px, calc(100vw - 40px)); display:none; }
@@ -550,6 +552,7 @@
         <div class="menuGroup">画布</div>
         <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
+        <button id="notifyBtn" title="朋友/agent 把新的图片/视频/音频放上当前画布时提醒你回来验收（学 LibTV 后台生成完成提醒）；页面关掉收不到，不是手机推送">新结果提醒</button>
         <button id="trashBtn" title="历史回收站：删掉的节点在这里找回，恢复后草稿起步须重新审">历史回收站 0</button>
         <div class="menuGroup">切换画布</div>
         <div id="canvasMenuList"></div>
@@ -603,6 +606,7 @@
   <button id="tourSkip">跳过</button><button id="tourPrev">上一步</button><button id="tourNext">下一步</button></div></div>
 <div id="presencePanel"><div class="panelHead"><h3>在线成员</h3><button class="panelClose" data-close="presencePanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">讲到哪看到哪：点「跟随视角」你的画布会跟着对方挪（只同步视角，不动节点）；自己一挪画布就自动停。点自己的「邀请大家看这里」，在线朋友可选择跟过来看。</div><div id="memberList"></div></div>
 <div id="followPill"><span id="followText"></span><button id="followStop">停止跟随</button></div>
+<div id="arrivalPill"><span id="arrivalText"></span><button id="arrivalGo">去验收</button><button id="arrivalDismiss">知道了</button></div>
 <div id="spotlightPill"><span id="spotlightText"></span><button id="spotlightAccept">跟随他看</button><button id="spotlightDecline">不用</button></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
@@ -2763,6 +2767,71 @@ $('tourPrev').onclick = () => { if (tourIdx > 0) { tourIdx--; renderTour(); } };
 $('tourNext').onclick = () => { if (tourIdx < TOUR_STEPS.length - 1) { tourIdx++; renderTour(); } else closeTour(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('tour').classList.contains('open')) closeTour(); });
 
+
+/* 新结果到画布提醒（学 LibTV 后台生成完成提醒，自有实现）：
+   咱们站不真生成，agent/朋友把图片/视频/音频放上当前画布、或把媒体节点标完成时，
+   页内胶囊提醒回来验收（提醒≠通过检查）；浏览器通知需用户点开授权，页面关掉收不到，不冒充手机推送。
+   自己放的不提醒；批量导入/切画布/首次进入不提醒（只比对 SSE 前后差集）。 */
+let notifyEnabled = true; try { notifyEnabled = localStorage.getItem('mn_notify') !== 'off'; } catch {}
+let arrivalNodeId = null, arrivalTimer = null;
+function renderNotifyBtn() {
+  const b = $('notifyBtn'); if (!b) return;
+  const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+  b.textContent = !notifyEnabled ? '新结果提醒：关（点开）'
+    : perm === 'granted' ? '新结果提醒：开 · 浏览器通知已开（点关）'
+    : perm === 'denied' ? '新结果提醒：开 · 浏览器通知被拒（点关）'
+    : perm === 'unsupported' ? '新结果提醒：开 · 此浏览器无通知（点关）'
+    : '新结果提醒：开（点开浏览器通知）';
+}
+async function toggleNotify() {
+  const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+  if (!notifyEnabled) {
+    notifyEnabled = true;
+    try { localStorage.setItem('mn_notify', 'on'); } catch {}
+    if (perm === 'default') { try { await Notification.requestPermission(); } catch {} }
+    toast('新结果提醒开了：朋友/agent 放新图/视频/音频上当前画布会提醒你验收；页面关掉收不到');
+  } else if (perm === 'default') {
+    try { await Notification.requestPermission(); } catch {}
+    toast(Notification.permission === 'granted' ? '浏览器通知开了：切到别的标签页也能收到新结果提醒' : '浏览器没给通知权限，页内提醒照常');
+  } else {
+    notifyEnabled = false;
+    try { localStorage.setItem('mn_notify', 'off'); } catch {}
+    $('arrivalPill').style.display = 'none';
+    toast('新结果提醒关了');
+  }
+  renderNotifyBtn();
+}
+function notifyNewResults(prev, next) {
+  if (!notifyEnabled || !prev || !Array.isArray(prev.nodes) || !prev.nodes.length) return;
+  const before = new Map(prev.nodes.map(n => [n.id, n]));
+  const fresh = [];
+  for (const n of next.nodes || []) {
+    if (!['image','video','audio'].includes(n.type) || n.author === myName) continue;
+    const old = before.get(n.id);
+    if (!old) fresh.push(n);
+    else if (nodeStatus(old) !== 'done' && nodeStatus(n) === 'done') fresh.push(n);
+  }
+  if (!fresh.length) return;
+  const first = fresh[0];
+  arrivalNodeId = first.id;
+  const who = first.author || '朋友/agent';
+  const msg = fresh.length === 1
+    ? `新${LABELS[first.type] || '结果'}到了：「${first.title}」（${who} 放的）· 提醒只是到货，画面能不能用还要你验收`
+    : `${fresh.length} 个新结果到了，第一件「${first.title}」（${who} 放的）· 逐个验收，别默认能用`;
+  $('arrivalText').textContent = msg;
+  $('arrivalPill').style.display = 'flex';
+  clearTimeout(arrivalTimer);
+  arrivalTimer = setTimeout(() => { $('arrivalPill').style.display = 'none'; }, 30000);
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    try { const nt = new Notification('回忆节点创作空间 · 新结果到了', { body: msg, tag: 'mn-arrival' });
+      nt.onclick = () => { window.focus(); if (arrivalNodeId) locateNode(arrivalNodeId); nt.close(); }; } catch {}
+  }
+}
+$('notifyBtn').onclick = toggleNotify;
+$('arrivalDismiss').onclick = () => { $('arrivalPill').style.display = 'none'; };
+$('arrivalGo').onclick = () => { $('arrivalPill').style.display = 'none'; if (arrivalNodeId) locateNode(arrivalNodeId); };
+renderNotifyBtn();
+
 let eventSource = null;
 function forceLogout(msg) {
   if (eventSource) { eventSource.close(); eventSource = null; }
@@ -2783,7 +2852,7 @@ function connectEvents() {
   eventSource = es;
   es.addEventListener('canvas', (ev) => { if (!syncPending) setSyncState('saved'); if (dragging) return; const next = JSON.parse(ev.data);
     if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates, next.trash, next.elements]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates, canvas.trash, canvas.elements])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
-    canvas = next; render(); });
+    const prevCanvas = canvas; canvas = next; render(); notifyNewResults(prevCanvas, next); });
   es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online;
     if (followingName && !canvas.online.includes(followingName)) stopFollow('「' + followingName + '」下线了，已停止跟随');
     renderPresenceOnly(); });

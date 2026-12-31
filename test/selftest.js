@@ -431,6 +431,11 @@ async function main() {
     check('页面含常驻同步状态（已同步/保存中/断线先别改，简洁模式不藏）', html.includes('id="syncState"') && html.includes('setSyncState') && html.includes('断线重连中·先别改') && html.includes('保存中…') && html.includes('已同步') && !html.includes('body.simple #syncState'));
     check('保存中关页面有拦截、视角上报不闪保存状态', html.includes('beforeunload') && html.includes("path !== '/api/viewport'"));
 
+    console.log('[新结果提醒]');
+    check('页面含新结果提醒（页内胶囊+去验收+浏览器通知授权）', html.includes('id="notifyBtn"') && html.includes('id="arrivalPill"') && html.includes('去验收') && html.includes('notifyNewResults') && html.includes('requestPermission'));
+    check('新结果提醒只认媒体节点、自己放的不提醒、文案不冒充推送', html.includes("['image','video','audio'].includes(n.type)") && html.includes('n.author === myName') && html.includes('页面关掉收不到') && html.includes('提醒只是到货'));
+    check('新结果提醒接在 SSE 差集上（首次/切画布不误报）', html.includes('notifyNewResults(prevCanvas, next)') && html.includes('!prev.nodes.length'));
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

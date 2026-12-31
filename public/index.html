@@ -269,6 +269,12 @@
   #dCommentList .cItem.done { opacity:.55; }
   #dCommentList .cMeta { color:#93a0d8; font-size:11px; }
   #dCommentList button { font-size:11px; padding:2px 8px; margin-left:6px; }
+  .cThread { margin:6px 0 2px 10px; padding-left:9px; border-left:2px solid rgba(255,212,121,.35); display:grid; gap:5px; }
+  .cReply { font-size:12px; line-height:1.55; color:#e6ebff; white-space:pre-wrap; }
+  .cReply .cMeta { color:#93a0d8; font-size:11px; }
+  .cReplyRow { display:flex; gap:6px; margin-top:6px; }
+  .cReplyRow input { flex:1; min-width:0; font-size:12px; }
+  .cReplyRow button { font-size:11px; padding:2px 10px; }
   #dCommentRow { display:flex; gap:6px; }
   #dCommentText { flex:1; min-width:0; }
   /* 批注未改清单：汇总当前画布全部审片批注，不用逐个节点翻详情 */
@@ -647,8 +653,8 @@
   <div id="rerunList"></div></div>
 <div id="commentPanel" class="panel" style="right:14px;top:106px;width:360px;max-width:calc(100vw - 28px);max-height:72vh;overflow-y:auto">
   <div class="panelHead"><h3>审片批注清单</h3><button class="panelClose" data-close="commentPanel" title="关闭" aria-label="关闭">✕</button></div>
-  <div class="sub">当前画布全部批注汇总，未改排前面。批注要写清改哪儿、保留什么，别只写感觉不对；改完标已改好闭环。只汇总当前画布，别的画布切过去看。</div>
-  <input id="commentSearch" placeholder="搜批注/原节点/作者" autocomplete="off">
+  <div class="sub">当前画布全部批注汇总，未改排前面。批注要写清改哪儿、保留什么，别只写感觉不对；讨论在每条批注下面回复成串（只能删自己的回复），改完标已改好闭环。只汇总当前画布，别的画布切过去看。</div>
+  <input id="commentSearch" placeholder="搜批注/回复/原节点/作者" autocomplete="off">
   <div class="commentTools">
     <button id="commentOpenOnly" class="on" title="只看还没改好的批注">只看未改</button>
     <button id="commentShowAll" title="已改好的也一起看">看全部</button>
@@ -1488,14 +1494,52 @@ function commentsFor(id) {
   return canvas.nodes.filter(x => x.meta && x.meta.commentFor === id)
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 }
+const commentReplyDrafts = {}; // 回复草稿按批注 id 存，朋友新贴批注触发重绘时不吃掉正在打的字
+function commentReplies(c) { return (c.meta && Array.isArray(c.meta.commentReplies)) ? c.meta.commentReplies : []; }
+function commentThreadHtml(c) {
+  const replies = commentReplies(c);
+  return `<div class="cThread">${replies.map(r => `<div class="cReply">${esc(r.text)}<div class="cMeta">${esc(r.author)} 回复${r.author === myName ? `<button data-reply-del="${c.id}:${r.id}" title="只能删自己的回复">删回复</button>` : ''}</div></div>`).join('')}
+    <div class="cReplyRow"><input data-reply-input="${c.id}" maxlength="300" placeholder="回复这条批注：改了什么、保留什么" value="${esc(commentReplyDrafts[c.id] || '')}"><button data-reply-add="${c.id}" title="回复跟这条批注成串，朋友在详情和清单里都看得见，不散到聊天栏">回复</button></div></div>`;
+}
+function wireCommentThread(root) {
+  root.querySelectorAll('[data-reply-input]').forEach(inp => {
+    inp.addEventListener('input', () => { commentReplyDrafts[inp.dataset.replyInput] = inp.value; });
+    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const b = root.querySelector(`[data-reply-add="${inp.dataset.replyInput}"]`); if (b) b.click(); } });
+  });
+  root.querySelectorAll('[data-reply-add]').forEach(el => {
+    el.onclick = async () => {
+      const id = el.dataset.replyAdd;
+      const text = String(commentReplyDrafts[id] || '').trim();
+      if (!text) { toast('先写回复：改了什么、保留什么', true); return; }
+      try {
+        await api('/api/nodes/' + id + '/replies', { method:'POST', body: JSON.stringify({ text }) });
+        delete commentReplyDrafts[id];
+        toast('回复贴上了，跟这条批注成串');
+        try { canvas = await api('/api/canvas'); render(); } catch {}
+      } catch (e) { toast(e.message, true); }
+    };
+  });
+  root.querySelectorAll('[data-reply-del]').forEach(el => {
+    el.onclick = async () => {
+      const [cid, rid] = el.dataset.replyDel.split(':');
+      if (!confirm('删掉自己这条回复？')) return;
+      try {
+        await api('/api/nodes/' + cid + '/replies/' + rid, { method:'DELETE' });
+        toast('回复删了');
+        try { canvas = await api('/api/canvas'); render(); } catch {}
+      } catch (e) { toast(e.message, true); }
+    };
+  });
+}
 function renderComments(n) {
   const list = commentsFor(n.id);
   const target = n.meta && n.meta.commentFor ? canvas.nodes.find(x => x.id === n.meta.commentFor) : null;
-  const head = target ? `<div class="cItem">这条是贴在「${esc(target.title)}」旁的批注${n.meta.commentDone ? '（已改好）' : '（还没改好）'}<button data-comment-target="${target.id}">去看原节点</button></div>` : '';
+  const head = target ? `<div class="cItem">这条是贴在「${esc(target.title)}」旁的批注${n.meta.commentDone ? '（已改好）' : '（还没改好）'}<button data-comment-target="${target.id}">去看原节点</button>${commentThreadHtml(n)}</div>` : '';
   $('dCommentList').innerHTML = head + (list.length ? list.map(c => `
     <div class="cItem ${c.meta.commentDone ? 'done' : ''}">${esc(String(c.content || '').split('\n\n（批注对象：')[0])}
-      <div class="cMeta">${esc(c.author)} · ${c.meta.commentDone ? '已改好' : '未改'}<button data-comment-locate="${c.id}">定位批注</button><button data-comment-toggle="${c.id}">${c.meta.commentDone ? '重新打开' : '标已改好'}</button></div>
-    </div>`).join('') : (target ? '' : '<div class="cItem">还没有批注。审片意见写清改哪儿、保留什么，别只写「感觉不对」。</div>'));
+      <div class="cMeta">${esc(c.author)} · ${c.meta.commentDone ? '已改好' : '未改'}${commentReplies(c).length ? ' · 回复 ' + commentReplies(c).length : ''}<button data-comment-locate="${c.id}">定位批注</button><button data-comment-toggle="${c.id}">${c.meta.commentDone ? '重新打开' : '标已改好'}</button></div>
+      ${commentThreadHtml(c)}
+    </div>`).join('') : (target ? '' : '<div class="cItem">还没有批注。审片意见写清改哪儿、保留什么，别只写「感觉不对」；讨论在批注下面回复成串。</div>'));
   $('dCommentList').querySelectorAll('[data-comment-locate],[data-comment-target]').forEach(el => {
     el.onclick = () => locateNode(el.dataset.commentLocate || el.dataset.commentTarget);
   });
@@ -1505,6 +1549,7 @@ function renderComments(n) {
       await toggleCommentDone(c);
     };
   });
+  wireCommentThread($('dCommentList'));
 }
 function commentText(c) { return String(c.content || '').split('\n\n（批注对象：')[0].trim(); }
 async function toggleCommentDone(c) {
@@ -1525,7 +1570,8 @@ function buildCommentChecklist() {
   const open = allComments().filter(({ c }) => !c.meta.commentDone);
   if (!open.length) return '';
   return ['审片批注未改清单（改哪儿、保留什么都写在每条里；改完回画布标已改好）',
-    ...open.map(({ c, target }, i) => `${i + 1}. 「${target ? target.title : '原节点已删'}」${target ? '（' + (LABELS[target.type] || target.type) + '·' + STATUS_LABELS[nodeStatus(target)] + '）' : ''}：${commentText(c)}（${c.author}）`)].join('\n');
+    ...open.flatMap(({ c, target }, i) => [`${i + 1}. 「${target ? target.title : '原节点已删'}」${target ? '（' + (LABELS[target.type] || target.type) + '·' + STATUS_LABELS[nodeStatus(target)] + '）' : ''}：${commentText(c)}（${c.author}）`,
+      ...commentReplies(c).map(r => `   ↳ ${r.author} 回复：${r.text}`)])].join('\n');
 }
 /* 批注未改清单（学 TapNow 批注贴内容旁但无已解决状态、LibTV 批注回流改片，自有汇总闭环）：
    上轮批注只能逐个节点详情里看，攒多了没人知道还剩几条；这里汇总当前画布，未改排前面。 */
@@ -1537,7 +1583,7 @@ function renderCommentList() {
   const openN = all.filter(({ c }) => !c.meta.commentDone).length;
   const list = all.filter(({ c, target }) =>
     (commentShowDone || !c.meta.commentDone) &&
-    (!q || [commentText(c), c.author, target ? target.title : '原节点已删'].join(' ').toLowerCase().includes(q)));
+    (!q || [commentText(c), c.author, target ? target.title : '原节点已删', ...commentReplies(c).map(r => r.author + ' ' + r.text)].join(' ').toLowerCase().includes(q)));
   $('commentList').innerHTML =
     `<div class="sub">未改 ${openN} 条 · 已改好 ${all.length - openN} 条${q ? ' · 搜索命中 ' + list.length + ' 条' : ''}</div>` +
     (list.length ? list.map(({ c, target }) => `
@@ -1545,6 +1591,7 @@ function renderCommentList() {
       <div class="t">${target ? esc(target.title) : '原节点已删'}<span class="badge ${c.meta.commentDone ? 'badge-done' : 'badge-review'}">${c.meta.commentDone ? '已改好' : '未改'}</span></div>
       <div class="d">${target ? (LABELS[target.type] || target.type) + ' · ' + STATUS_LABELS[nodeStatus(target)] + ' · ' : ''}批注人 ${esc(c.author)}</div>
       <div class="cText">${esc(commentText(c))}</div>
+      ${commentThreadHtml(c)}
       <div class="row" style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
         ${target ? `<button data-comment-goto="${target.id}">去原节点</button>` : ''}
         <button data-comment-goto="${c.id}">定位批注</button>
@@ -1560,6 +1607,7 @@ function renderCommentList() {
       if (await toggleCommentDone(c)) { try { canvas = await api('/api/canvas'); render(); } catch { renderCommentList(); } }
     };
   });
+  wireCommentThread($('commentList'));
 }
 function openDetail() {
   const n = canvas.nodes.find(x => x.id === selectedId);
@@ -2361,7 +2409,8 @@ function buildShotTable() {
   lines.push('', '## 待重跑清单（只标记，不自动生成）', ...(rerun.length ? ['- 废片原因分类统计：' + failReasonStats(rerun).map(([k,c]) => k + ' ' + c + ' 个').join('、') + '（先查最多一类的根因）', ...rerun.map(n => `- ${n.title}（${LABELS[n.type] || n.type}）：废片原因 ${(n.meta && n.meta.failReason) || '未填——重跑前先补'}`)] : ['- 无']));
   const openCmts = allComments().filter(({ c }) => !c.meta.commentDone);
   lines.push('', '## 审片批注未改清单（先按批注改、标已改好，再谈付费重跑）',
-    ...(openCmts.length ? openCmts.map(({ c, target }) => `- 「${target ? target.title : '原节点已删'}」：${commentText(c).replace(/\n/g, ' ')}（${c.author}）`) : ['- 无']));
+    ...(openCmts.length ? openCmts.flatMap(({ c, target }) => [`- 「${target ? target.title : '原节点已删'}」：${commentText(c).replace(/\n/g, ' ')}（${c.author}）`,
+      ...commentReplies(c).map(r => `  - ↳ ${r.author} 回复：${r.text}`)]) : ['- 无']));
   lines.push('', '## 提示词四段式自查（学自 TapTV 公开作品结构，自有表述）',
     '- 主体+动作：谁在动、怎样动，先写清；参考图锁脸，不靠纯文字描述长相',
     '- 环境+光线：光源点名+时段，唯一主光写清',

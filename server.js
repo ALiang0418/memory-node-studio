@@ -58,6 +58,13 @@ function cleanMeta(meta) {
     failReason: m.failReason ? String(m.failReason).trim().slice(0, 200) : '', // 标废原因：重跑前先看为什么废，别整组重 roll
     commentFor: m.commentFor ? String(m.commentFor).trim().slice(0, 80) : '', // 审片批注贴在哪个节点旁（学 TapNow 批注贴内容旁，不进全局聊天里丢）
     commentDone: m.commentDone === true, // 批注已改好（TapNow 无已解决状态，咱们补上，改完闭环）
+    // 批注回复串（学 TapNow 点开批注看整串回复、只能改删自己的）：讨论跟批注走，不散到聊天栏
+    commentReplies: (Array.isArray(m.commentReplies) ? m.commentReplies : []).slice(-50).map(r => ({
+      id: String((r && r.id) || '').slice(0, 80),
+      author: String((r && r.author) || '').slice(0, 60),
+      text: String((r && r.text) || '').trim().slice(0, 300),
+      at: Number.isFinite(r && r.at) ? r.at : 0,
+    })).filter(r => r.id && r.text),
   };
 }
 
@@ -102,7 +109,7 @@ function elementCitation(el) {
 function cleanElement(el, actor) {
   const refsIn = Array.isArray(el && el.refs) ? el.refs.slice(0, 30) : [];
   const refs = refsIn.map(r => {
-    const meta = cleanMeta(r && r.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; // 复用/恢复副本不带批注指向，防串到别的节点
+    const meta = cleanMeta(r && r.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; // 复用/恢复副本不带批注指向，防串到别的节点
     return { id: String((r && r.id) || uid()).slice(0, 80), type: NODE_TYPES.includes(r && r.type) ? r.type : 'image',
       title: String((r && r.title) || '未命名参考').slice(0, 120), content: String((r && r.content) || '').slice(0, 20000),
       url: r && r.url ? String(r.url).slice(0, 2000) : '', meta,
@@ -141,7 +148,7 @@ function cleanTemplate(t, actor) {
   const keys = new Set();
   const nodes = nodesIn.map((n, i) => {
     const key = String((n && n.key) || ('k' + i)).slice(0, 80); keys.add(key);
-    const meta = cleanMeta(n && n.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; // 复用/恢复副本不带批注指向，防串到别的节点
+    const meta = cleanMeta(n && n.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; // 复用/恢复副本不带批注指向，防串到别的节点
     return { key, type: NODE_TYPES.includes(n && n.type) ? n.type : 'note',
       title: String((n && n.title) || '未命名节点').slice(0, 120), content: String((n && n.content) || '').slice(0, 20000),
       url: n && n.url ? String(n.url).slice(0, 2000) : '', meta,
@@ -159,7 +166,7 @@ function cleanTemplate(t, actor) {
 }
 function cleanLibraryItem(it, actor) {
   const meta = cleanMeta(it && it.meta);
-  meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; // 复用/恢复副本不带批注指向，防串到别的节点 // 复用副本不带实际花费/防删锁/时间线序
+  meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; // 复用/恢复副本不带批注指向，防串到别的节点 // 复用副本不带实际花费/防删锁/时间线序
   return {
     id: String((it && it.id) || uid()), type: NODE_TYPES.includes(it && it.type) ? it.type : 'note',
     title: String((it && it.title) || '未命名素材').slice(0, 120), content: String((it && it.content) || '').slice(0, 20000),
@@ -426,7 +433,7 @@ function applyLibrary(actor, itemId, input) {
   const it = db.library.find(x => x.id === itemId);
   if (!it) throw httpError(404, '素材不存在（可能已被移出素材库）');
   const node = addNode(actor, { type: it.type, title: it.title, content: it.content, url: it.url,
-    status: 'draft', meta: { ...it.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false },
+    status: 'draft', meta: { ...it.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [] },
     x: input && input.x, y: input && input.y, canvasId: input && input.canvasId });
   audit(actor, 'apply_library', `${it.title} -> ${node.canvasId}`); saveDb(); broadcastCanvas();
   return node;
@@ -469,7 +476,7 @@ function applyTemplate(actor, templateId, input) {
   const idMap = new Map(); const created = [];
   for (const n of tpl.nodes) {
     const node = addNode(actor, { type: n.type, title: n.title, content: n.content, url: n.url, status: 'draft',
-      meta: { ...n.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false },
+      meta: { ...n.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [] },
       x: baseX + (n.dx || 0), y: baseY + (n.dy || 0), canvasId: input && input.canvasId });
     idMap.set(n.key, node.id); created.push(node);
   }
@@ -518,7 +525,7 @@ function applyElement(actor, elementId, input) {
   const created = [summary]; const createdEdges = [];
   el.refs.forEach((r, i) => {
     const node = addNode(actor, { type: r.type, title: r.title, content: r.content, url: r.url, status: 'draft',
-      meta: { ...r.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false },
+      meta: { ...r.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [] },
       x: baseX + (i % 4) * 240, y: baseY + 220 + Math.floor(i / 4) * 210, canvasId: summary.canvasId });
     created.push(node);
     createdEdges.push(connectNodes(actor, summary.id, node.id, r.role));
@@ -966,6 +973,33 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 201, { id, url: '/assets/' + id });
       }
       if (req.method === 'POST' && url.pathname === '/api/nodes') return sendJson(res, 201, addNode(actor.name, body));
+      // 批注回复串：服务端盖作者名防冒名；只能回复批注节点，删回复只能删自己的（学 TapNow）
+      const replyMatch = url.pathname.match(/^\/api\/nodes\/([\w-]+)\/replies(?:\/([\w-]+))?$/);
+      if (replyMatch && req.method === 'POST' && !replyMatch[2]) {
+        const node = db.nodes.find(n => n.id === replyMatch[1]);
+        if (!node) return sendJson(res, 404, { error: '批注不存在' });
+        if (!node.meta || !node.meta.commentFor) return sendJson(res, 400, { error: '只能回复审片批注，先在节点详情贴批注' });
+        const text = String(body.text || '').trim().slice(0, 300);
+        if (!text) return sendJson(res, 400, { error: '回复不能为空，写清改了什么、保留什么' });
+        node.meta = cleanMeta(node.meta);
+        if (node.meta.commentReplies.length >= 50) return sendJson(res, 400, { error: '这条批注回复已满 50 条，改完标已改好，新的问题贴新批注' });
+        node.meta.commentReplies.push({ id: uid(), author: actor.name, text, at: now() });
+        node.version += 1; node.updatedAt = now();
+        audit(actor.name, 'comment_reply', node.title); saveDb(); broadcastCanvas();
+        return sendJson(res, 201, node);
+      }
+      if (replyMatch && req.method === 'DELETE' && replyMatch[2]) {
+        const node = db.nodes.find(n => n.id === replyMatch[1]);
+        if (!node) return sendJson(res, 404, { error: '批注不存在' });
+        node.meta = cleanMeta(node.meta);
+        const r = node.meta.commentReplies.find(x => x.id === replyMatch[2]);
+        if (!r) return sendJson(res, 404, { error: '这条回复不存在' });
+        if (r.author !== actor.name) return sendJson(res, 403, { error: '只能删自己的回复，别人的意见不能替他删' });
+        node.meta.commentReplies = node.meta.commentReplies.filter(x => x.id !== replyMatch[2]);
+        node.version += 1; node.updatedAt = now();
+        audit(actor.name, 'comment_reply_delete', node.title); saveDb(); broadcastCanvas();
+        return sendJson(res, 200, node);
+      }
       if (req.method === 'POST' && url.pathname === '/api/create') {
         const c = localCreate(body.prompt, body.type);
         const node = addNode(actor.name, { ...c, x: body.x, y: body.y, canvasId: body.canvasId });

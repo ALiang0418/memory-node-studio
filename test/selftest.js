@@ -389,9 +389,23 @@ async function main() {
     check('批注节点保留 commentFor 指向目标', cmt.status === 201 && cmt.data.meta.commentFor === cmtTarget.data.id && cmt.data.meta.commentDone === false, JSON.stringify(cmt.data).slice(0, 300));
     const cmtDone = await req('/api/nodes/' + cmt.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ meta: { commentDone: true, pin: 'green' }, version: cmt.data.version }) });
     check('批注可标已改好且不丢指向', cmtDone.status === 200 && cmtDone.data.meta.commentDone === true && cmtDone.data.meta.commentFor === cmtTarget.data.id);
+    check('页面含批注回复串（回复成串/只能删自己的）', html.includes('commentThreadHtml') && html.includes('data-reply-add') && html.includes('回复这条批注') && html.includes('只能删自己的回复'));
+    const cmtReply = await req('/api/nodes/' + cmt.data.id + '/replies', { method: 'POST', headers: auth, body: JSON.stringify({ text: '已放大到三分之一，校服颜色保留', author: '冒名者' }) });
+    check('批注回复成串且作者由服务端盖名（不认客户端冒名）', cmtReply.status === 201 && cmtReply.data.meta.commentReplies.length === 1 && cmtReply.data.meta.commentReplies[0].author === 'ALiang', JSON.stringify(cmtReply.data).slice(0, 300));
+    const replyId = cmtReply.data.meta.commentReplies[0].id;
+    const emptyReply = await req('/api/nodes/' + cmt.data.id + '/replies', { method: 'POST', headers: auth, body: JSON.stringify({ text: '  ' }) });
+    check('空回复被拒 400', emptyReply.status === 400);
+    const nonCmtReply = await req('/api/nodes/' + cmtTarget.data.id + '/replies', { method: 'POST', headers: auth, body: JSON.stringify({ text: '这不是批注' }) });
+    check('非批注节点不能回复 400', nonCmtReply.status === 400);
+    const authOther = { Authorization: 'Bearer ' + prevJoin.data.token };
+    const delOtherReply = await req('/api/nodes/' + cmt.data.id + '/replies/' + replyId, { method: 'DELETE', headers: authOther });
+    check('别人删不了我的回复 403', delOtherReply.status === 403);
     const cmtLib = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: cmt.data.id }) });
     const cmtLibItem = (cmtLib.data.library || [cmtLib.data]).find(it => it && it.title === '批注·第2镜成片') || cmtLib.data;
-    check('批注存素材库不带批注指向（防串到别的节点）', cmtLib.status === 201 && !(cmtLibItem.meta && cmtLibItem.meta.commentFor), JSON.stringify(cmtLib.data).slice(0, 300));
+    check('批注存素材库不带批注指向与回复串（防串到别的节点）', cmtLib.status === 201 && !(cmtLibItem.meta && cmtLibItem.meta.commentFor) && !(cmtLibItem.meta && cmtLibItem.meta.commentReplies && cmtLibItem.meta.commentReplies.length), JSON.stringify(cmtLib.data).slice(0, 300));
+
+    const delOwnReply = await req('/api/nodes/' + cmt.data.id + '/replies/' + replyId, { method: 'DELETE', headers: auth });
+    check('自己的回复可删', delOwnReply.status === 200 && delOwnReply.data.meta.commentReplies.length === 0);
 
     console.log('[跟随视角 / Spotlight]');
     check('页面含跟随视角（跟随/停止/邀请大家看这里/自己挪就停）', html.includes('id="followPill"') && html.includes('跟随视角') && html.includes('邀请大家看这里') && html.includes('startFollow') && html.includes('自己挪画布就停') && html.includes('spotlightPill'));

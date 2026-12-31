@@ -451,6 +451,7 @@ async function main() {
     const stkLib = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: stkA.data.id }) });
     const stkLibItem = (await req('/api/library', { headers: auth })).data.library.find(i => i.id === stkLib.data.id);
     check('存素材库副本不带堆标记（防串堆）', !!stkLibItem && !stkLibItem.meta.stackId, JSON.stringify(stkLibItem && stkLibItem.meta));
+    check('页面含拖节点到堆上加入/两堆合并（高亮目标堆+松手才加入）', html.includes('stackDropTargetAt') && html.includes('stackDropTarget') && html.includes('拖到堆上松手加入') && html.includes('两堆合并'));
 
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;

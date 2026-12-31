@@ -265,6 +265,7 @@
   /* 审片批注贴节点旁（学 TapNow 画布批注、LibTV 批注回流改片）：意见跟着镜头走，不在全局聊天里丢 */
   .stackMark { display:inline-block; font-size:11px; color:#0e1430; background:#ffd479; border-radius:999px; padding:1px 8px; margin-left:6px; white-space:nowrap; cursor:pointer; font-weight:650; }
   .node.stacked { box-shadow: 6px 6px 0 -1px #232c63, 12px 12px 0 -2px #1a2250, 0 8px 28px #0009; }
+  .node.stackDropTarget { border-color:#ffd479; box-shadow:0 0 0 3px #ffd479aa, 6px 6px 0 -1px #6b5518, 0 8px 28px #0009; }
   .node.inStackOpen { outline:1px dashed #ffd47988; outline-offset:3px; }
   .commentMark { font-size:11px; color:#ffd479; background:rgba(255,212,121,.14); border-radius:999px; padding:1px 7px; margin-left:6px; white-space:nowrap; }
   #dCommentBox { margin-top:12px; }
@@ -597,7 +598,7 @@
   <button id="batchTemplate" title="把选中的一组节点连同内部连线存成整组模板，别的画布一键整组应用（学 TapNow Templates）">存为整组模板</button>
   <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
-  <button id="batchStack" title="把选中的一批同类节点收拢成一堆、只占一个位置（学 TapNow Stack）；点堆上的黄徽章展开/收起，只改排布不改内容和连线，展开后都在原位">收拢成堆</button>
+  <button id="batchStack" title="把选中的一批同类节点收拢成一堆、只占一个位置（学 TapNow Stack）；点堆上的黄徽章展开/收起，也可以把节点拖到堆上松手加入、拖一堆到另一堆上合并，只改排布不改内容和连线，展开后都在原位">收拢成堆</button>
   <button id="batchCopy" title="复制选中的一组节点（含内部连线），切到别的画布按 Ctrl+V 整链粘贴成草稿（学 TapNow Ctrl+C/Ctrl+V 复制粘贴节点）">复制所选 Ctrl+C</button>
   <button id="batchClear">取消多选</button>
   <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；Ctrl+C 复制整链、切画布 Ctrl+V 粘贴；已锁/已点头不批量，逐个点头</span></div>
@@ -1054,6 +1055,22 @@ function stackHiddenIds() {
     for (const n of list.slice(1)) hidden.add(n.id); // 代表卡留着，其余收起
   }
   return hidden;
+}
+/* 拖节点到堆上松手加入、拖一堆到另一堆上合并（学 TapNow Stack 的 Add/Merge：
+   只改堆标记不改内容连线状态；拖动中目标堆黄框高亮，松手才加入，Ctrl+Z 可撤） */
+function stackDropTargetAt(wx, wy, dragIds) {
+  for (const [sid, list] of stackGroups()) {
+    if (list.length < 2) continue;
+    const repNode = list[0];
+    if (dragIds.has(repNode.id)) continue;
+    const repEl = document.querySelector(`.node[data-id="${repNode.id}"]`);
+    const rw = repEl ? repEl.offsetWidth : 220, rh = repEl ? repEl.offsetHeight : 160;
+    if (wx < repNode.x || wx > repNode.x + rw || wy < repNode.y || wy > repNode.y + rh) continue;
+    const dragged = [...dragIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+    if (dragged.length && dragged.every(n => n.meta && n.meta.stackId === sid)) return null; // 本来就在这堆里
+    return { sid, label: (repNode.meta && repNode.meta.stackLabel) || '一堆', count: list.length, repId: repNode.id };
+  }
+  return null;
 }
 function renderEdges() {
   const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
@@ -1747,6 +1764,13 @@ document.addEventListener('pointermove', (ev) => {
         const el = document.querySelector(`.node[data-id="${gn.id}"]`);
         if (el) { el.style.left = gn.x + 'px'; el.style.top = gn.y + 'px'; }
       }
+      const wx = (ev.clientX - pan.x) / zoom, wy = (ev.clientY - pan.y) / zoom;
+      const drop = stackDropTargetAt(wx, wy, new Set((dragging.group || [{ id: node.id }]).map(g => g.id)));
+      if ((dragging.dropStack && dragging.dropStack.sid) !== (drop && drop.sid)) {
+        document.querySelectorAll('.node.stackDropTarget').forEach(el => el.classList.remove('stackDropTarget'));
+        if (drop) { const el = document.querySelector(`.node[data-id="${drop.repId}"]`); if (el) el.classList.add('stackDropTarget'); }
+      }
+      dragging.dropStack = drop;
       if (!dragging.raf) dragging.raf = requestAnimationFrame(() => { dragging.raf = null; renderEdges(); }); }
   } else if (panning) {
     pan.x = ev.clientX - panning.dx; pan.y = ev.clientY - panning.dy;
@@ -1755,9 +1779,31 @@ document.addEventListener('pointermove', (ev) => {
 });
 document.addEventListener('pointerup', async () => {
   if (dragging && dragging.moved) {
+    const drop = dragging.dropStack;
+    document.querySelectorAll('.node.stackDropTarget').forEach(el => el.classList.remove('stackDropTarget'));
     for (const g of (dragging.group || [{ id: dragging.id }])) {
       const node = canvas.nodes.find(n => n.id === g.id); if (!node) continue;
-      try { await api('/api/nodes/' + node.id, { method: 'PATCH', body: JSON.stringify({ x: node.x, y: node.y, version: node.version }) }); } catch (e) { /* 冲突时等实时推送刷新 */ }
+      try { const r = await api('/api/nodes/' + node.id, { method: 'PATCH', body: JSON.stringify({ x: node.x, y: node.y, version: node.version }) }); if (r && r.version) node.version = r.version; } catch (e) { /* 冲突时等实时推送刷新 */ }
+    }
+    if (drop) { // 松手落在堆上：加入这一堆；拖的是整堆代表卡则两堆合并（成员一起过去）
+      const joinIds = new Set();
+      for (const g of (dragging.group || [{ id: dragging.id }])) {
+        const n = canvas.nodes.find(x => x.id === g.id); if (!n) continue;
+        const ownSid = n.meta && n.meta.stackId;
+        const own = ownSid ? (stackGroups().get(ownSid) || []) : [];
+        if (own.length >= 2 && own[0].id === n.id) own.forEach(m => joinIds.add(m.id)); // 拖整堆：全员合并
+        else joinIds.add(n.id);
+      }
+      const newcomers = [...joinIds].map(id => canvas.nodes.find(n => n.id === id)).filter(n => n && !(n.meta && n.meta.stackId === drop.sid));
+      if (newcomers.length && drop.count + newcomers.length > 50) toast('「' + drop.label + '」一堆最多 50 个，这次没加入', true);
+      else if (newcomers.length) {
+        let ok = 0;
+        for (const n of newcomers) {
+          try { const r = await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ meta: { stackId: drop.sid, stackLabel: drop.label }, version: n.version }) }); if (r && r.version) n.version = r.version; ok++; }
+          catch (e) { toast('「' + n.title + '」加入堆失败：' + e.message, true); }
+        }
+        if (ok) { expandedStacks.delete(drop.sid); multiIds.clear(); toast('已把 ' + ok + ' 个加入「' + drop.label + '」堆（点黄徽章展开，Ctrl+Z 可撤）'); try { canvas = await api('/api/canvas'); } catch {} render(); }
+      }
     }
   }
   if (boxSelecting) finishBoxSelect();

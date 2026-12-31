@@ -229,6 +229,13 @@ function publicCanvas(canvasId) {
     messages: db.messages.filter(m => m.canvasId === cid).slice(-100),
     agents: db.agents.map(a => ({ id: a.id, name: a.name, platform: a.platform, lastSeen: a.lastSeen, online: presenceList().includes(a.name), recent: now() - a.lastSeen < 90000 })),
     online: presenceList(), library: ensureLibrary(), templates: ensureTemplates(), trash: ensureTrash(), elements: ensureElements(),
+    // 跨画布新结果摘要（只带最近 30 个媒体节点的轻量字段，不带内容/文件）：
+    // 人在主画布时，agent 把结果放进别的画布也能提醒去验收；节点本体仍按画布隔离。
+    arrivals: db.nodes.filter(n => ['image', 'video', 'audio'].includes(n.type))
+      .slice().sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)).slice(0, 30)
+      .map(n => ({ id: n.id, title: n.title, type: n.type, author: n.author, updatedBy: n.updatedBy || '',
+        status: n.status || 'draft', canvasId: n.canvasId,
+        canvasName: (db.canvases.find(c => c.id === n.canvasId) || {}).name || '别的画布' })),
   };
 }
 

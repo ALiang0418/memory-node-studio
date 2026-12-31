@@ -552,7 +552,7 @@
         <div class="menuGroup">画布</div>
         <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
-        <button id="notifyBtn" title="朋友/agent 把新的图片/视频/音频放上当前画布时提醒你回来验收（学 LibTV 后台生成完成提醒）；页面关掉收不到，不是手机推送">新结果提醒</button>
+        <button id="notifyBtn" title="朋友/agent 把新的图片/视频/音频放上当前或别的画布时提醒你回来验收（学 LibTV 后台生成完成提醒）；页面关掉收不到，不是手机推送">新结果提醒</button>
         <button id="trashBtn" title="历史回收站：删掉的节点在这里找回，恢复后草稿起步须重新审">历史回收站 0</button>
         <div class="menuGroup">切换画布</div>
         <div id="canvasMenuList"></div>
@@ -2769,11 +2769,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('tour'
 
 
 /* 新结果到画布提醒（学 LibTV 后台生成完成提醒，自有实现）：
-   咱们站不真生成，agent/朋友把图片/视频/音频放上当前画布、或把媒体节点标完成时，
-   页内胶囊提醒回来验收（提醒≠通过检查）；浏览器通知需用户点开授权，页面关掉收不到，不冒充手机推送。
-   自己放的不提醒；批量导入/切画布/首次进入不提醒（只比对 SSE 前后差集）。 */
+   咱们站不真生成，agent/朋友把图片/视频/音频放上当前或别的画布、或把媒体节点标完成时，
+   页内胶囊提醒回来验收（提醒≠通过检查，别画布的点「去验收」先切过去再定位）；
+   浏览器通知需用户点开授权，页面关掉收不到，不冒充手机推送。
+   自己放的不提醒；批量导入/切画布/首次进入不提醒（只比对 SSE 前后差集，一次涌入 8 件以上按批量导入不报）。 */
 let notifyEnabled = true; try { notifyEnabled = localStorage.getItem('mn_notify') !== 'off'; } catch {}
-let arrivalNodeId = null, arrivalTimer = null;
+let arrivalNodeId = null, arrivalCanvasId = null, arrivalTimer = null;
 function renderNotifyBtn() {
   const b = $('notifyBtn'); if (!b) return;
   const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
@@ -2789,7 +2790,7 @@ async function toggleNotify() {
     notifyEnabled = true;
     try { localStorage.setItem('mn_notify', 'on'); } catch {}
     if (perm === 'default') { try { await Notification.requestPermission(); } catch {} }
-    toast('新结果提醒开了：朋友/agent 放新图/视频/音频上当前画布会提醒你验收；页面关掉收不到');
+    toast('新结果提醒开了：朋友/agent 放新图/视频/音频上当前或别的画布会提醒你验收；页面关掉收不到');
   } else if (perm === 'default') {
     try { await Notification.requestPermission(); } catch {}
     toast(Notification.permission === 'granted' ? '浏览器通知开了：切到别的标签页也能收到新结果提醒' : '浏览器没给通知权限，页内提醒照常');
@@ -2808,28 +2809,49 @@ function notifyNewResults(prev, next) {
   for (const n of next.nodes || []) {
     if (!['image','video','audio'].includes(n.type) || n.author === myName) continue;
     const old = before.get(n.id);
-    if (!old) fresh.push(n);
-    else if (nodeStatus(old) !== 'done' && nodeStatus(n) === 'done') fresh.push(n);
+    if (!old) fresh.push({ ...n, canvasId: next.canvasId, canvasName: '' });
+    else if (nodeStatus(old) !== 'done' && nodeStatus(n) === 'done' && (n.updatedBy || n.author) !== myName) fresh.push({ ...n, canvasId: next.canvasId, canvasName: '' });
   }
-  if (!fresh.length) return;
+  // 别画布到货：比对服务端跨画布 arrivals 摘要差集（旧服务端没这字段就不报，不误报）
+  if (Array.isArray(prev.arrivals) && Array.isArray(next.arrivals)) {
+    const seen = new Map(prev.arrivals.map(a => [a.id, a]));
+    for (const a of next.arrivals) {
+      if (a.canvasId === next.canvasId) continue; // 当前画布已在上面数过
+      const old = seen.get(a.id);
+      if (!old) { if (a.author !== myName) fresh.push(a); }
+      else if (old.status !== 'done' && a.status === 'done' && (a.updatedBy || a.author) !== myName) fresh.push(a);
+    }
+  }
+  if (!fresh.length || fresh.length > 8) return; // 一次涌入很多件多半是导入/恢复，不刷屏
   const first = fresh[0];
   arrivalNodeId = first.id;
+  arrivalCanvasId = first.canvasId || next.canvasId;
   const who = first.author || '朋友/agent';
+  const where = arrivalCanvasId !== next.canvasId ? `「${first.canvasName || '别的画布'}」` : '';
   const msg = fresh.length === 1
-    ? `新${LABELS[first.type] || '结果'}到了：「${first.title}」（${who} 放的）· 提醒只是到货，画面能不能用还要你验收`
-    : `${fresh.length} 个新结果到了，第一件「${first.title}」（${who} 放的）· 逐个验收，别默认能用`;
+    ? `${where}新${LABELS[first.type] || '结果'}到了：「${first.title}」（${who} 放的）· 提醒只是到货，画面能不能用还要你验收`
+    : `${fresh.length} 个新结果到了，第一件在${where || '当前画布'}「${first.title}」（${who} 放的）· 逐个验收，别默认能用`;
   $('arrivalText').textContent = msg;
+  $('arrivalGo').textContent = arrivalCanvasId !== next.canvasId ? '切过去验收' : '去验收';
   $('arrivalPill').style.display = 'flex';
   clearTimeout(arrivalTimer);
   arrivalTimer = setTimeout(() => { $('arrivalPill').style.display = 'none'; }, 30000);
   if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
     try { const nt = new Notification('回忆节点创作空间 · 新结果到了', { body: msg, tag: 'mn-arrival' });
-      nt.onclick = () => { window.focus(); if (arrivalNodeId) locateNode(arrivalNodeId); nt.close(); }; } catch {}
+      nt.onclick = () => { window.focus(); goArrival(); nt.close(); }; } catch {}
   }
+}
+async function goArrival() {
+  $('arrivalPill').style.display = 'none';
+  if (!arrivalNodeId) return;
+  if (arrivalCanvasId && arrivalCanvasId !== currentCanvasId) {
+    try { await switchCanvas(arrivalCanvasId); } catch (e) { toast(e.message, true); return; }
+  }
+  locateNode(arrivalNodeId);
 }
 $('notifyBtn').onclick = toggleNotify;
 $('arrivalDismiss').onclick = () => { $('arrivalPill').style.display = 'none'; };
-$('arrivalGo').onclick = () => { $('arrivalPill').style.display = 'none'; if (arrivalNodeId) locateNode(arrivalNodeId); };
+$('arrivalGo').onclick = () => goArrival();
 renderNotifyBtn();
 
 let eventSource = null;
@@ -2851,7 +2873,8 @@ function connectEvents() {
   const es = new EventSource(BASE + '/api/events?token=' + encodeURIComponent(token) + '&canvas=' + encodeURIComponent(currentCanvasId));
   eventSource = es;
   es.addEventListener('canvas', (ev) => { if (!syncPending) setSyncState('saved'); if (dragging) return; const next = JSON.parse(ev.data);
-    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates, next.trash, next.elements]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates, canvas.trash, canvas.elements])) { canvas.online = next.online; canvas.agents = next.agents; renderPresenceOnly(); return; }
+    const arrivalKey = (c) => (c.arrivals || []).map(a => [a.id, a.status, a.canvasId]); // 别画布拖动/改名不触发整页重绘，只有新到货/标完成才算变化
+    if (JSON.stringify([next.nodes, next.edges, next.messages, next.canvases, next.library, next.templates, next.trash, next.elements, arrivalKey(next)]) === JSON.stringify([canvas.nodes, canvas.edges, canvas.messages, canvas.canvases, canvas.library, canvas.templates, canvas.trash, canvas.elements, arrivalKey(canvas)])) { canvas.online = next.online; canvas.agents = next.agents; canvas.arrivals = next.arrivals; renderPresenceOnly(); return; }
     const prevCanvas = canvas; canvas = next; render(); notifyNewResults(prevCanvas, next); });
   es.addEventListener('presence', (ev) => { canvas.online = JSON.parse(ev.data).online;
     if (followingName && !canvas.online.includes(followingName)) stopFollow('「' + followingName + '」下线了，已停止跟随');

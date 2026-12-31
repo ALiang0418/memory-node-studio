@@ -435,6 +435,11 @@ async function main() {
     check('页面含新结果提醒（页内胶囊+去验收+浏览器通知授权）', html.includes('id="notifyBtn"') && html.includes('id="arrivalPill"') && html.includes('去验收') && html.includes('notifyNewResults') && html.includes('requestPermission'));
     check('新结果提醒只认媒体节点、自己放的不提醒、文案不冒充推送', html.includes("['image','video','audio'].includes(n.type)") && html.includes('n.author === myName') && html.includes('页面关掉收不到') && html.includes('提醒只是到货'));
     check('新结果提醒接在 SSE 差集上（首次/切画布不误报）', html.includes('notifyNewResults(prevCanvas, next)') && html.includes('!prev.nodes.length'));
+    check('别画布到货提醒（切过去验收+批量涌入不刷屏+拖动不整页重绘）', html.includes('arrivalCanvasId') && html.includes('切过去验收') && html.includes('fresh.length > 8') && html.includes('arrivalKey') && html.includes('switchCanvas(arrivalCanvasId)'));
+    const otherArrival = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'video', title: '别画布新片', canvasId: cv.data.id }) });
+    const mainWithArrivals = await req('/api/canvas', { headers: auth });
+    const arr = (mainWithArrivals.data.arrivals || []).find(a => a.id === otherArrival.data.id);
+    check('主画布推送带别画布到货摘要（节点本体仍隔离）', !!arr && arr.canvasId === cv.data.id && arr.canvasName === '开篇·外星人' && arr.type === 'video' && !mainWithArrivals.data.nodes.some(n => n.id === otherArrival.data.id) && !('content' in arr), JSON.stringify(arr));
 
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;

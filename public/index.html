@@ -265,6 +265,12 @@
   #dCommentList button { font-size:11px; padding:2px 8px; margin-left:6px; }
   #dCommentRow { display:flex; gap:6px; }
   #dCommentText { flex:1; min-width:0; }
+  /* 批注未改清单：汇总当前画布全部审片批注，不用逐个节点翻详情 */
+  #commentSearch { width:100%; margin-bottom:10px; }
+  .commentTools { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .commentTools button.on { background:rgba(255,212,121,.28); color:#ffe3a3; }
+  .commentCard.done { opacity:.55; }
+  .commentCard .cText { font-size:13px; line-height:1.6; color:#eef1ff; margin-top:4px; white-space:pre-wrap; }
   header select { padding:5px 8px; font-size:12px; }
   #searchBox { display:flex; gap:6px; align-items:center; }
   #searchInput { width:150px; padding:5px 9px; font-size:12px; }
@@ -308,7 +314,7 @@
   @media (max-width: 860px) {
     #timeline { display:none; left:10px; right:10px; width:auto; transform:none; bottom:calc(340px + env(safe-area-inset-bottom)); }
     #timeline.open { display:block; }
-    #subjectPanel, #libraryPanel, #gridPanel, #rerunPanel { top:106px !important; left:10px; right:10px; width:auto; transform:none; }
+    #subjectPanel, #libraryPanel, #gridPanel, #rerunPanel, #commentPanel { top:106px !important; left:10px; right:10px; width:auto; transform:none; }
   }
 
   /* 排版整理 · Apple HIG 原则（只学原则不抄素材）：清晰 Clarity / 退让 Deference / 深度 Depth
@@ -510,6 +516,7 @@
         <button id="libraryBtn" title="跨画布素材库：存好的角色/场景/提示词放到当前画布复用（快捷键 L）">素材库 L</button>
         <button id="gridBtn" title="分镜/图片按镜号排宫格，单格标废重跑">分镜宫格</button>
         <button id="rerunBtn" title="标了废片待重跑的节点">待重跑 0</button>
+        <button id="commentsBtn" title="当前画布全部审片批注汇总：未改的排前面，可定位原节点、标已改好、复制清单发朋友/agent">批注未改 0</button>
         <button id="timelineBtn" title="显示/收起底部时间线">时间线</button>
         <div class="styleRow">
           <select id="styleSelect" title="风格卡模板">
@@ -630,6 +637,16 @@
 <div id="rerunPanel" class="panel" style="right:14px;top:106px;width:320px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
   <div class="panelHead"><h3>待重跑清单</h3><button class="panelClose" data-close="rerunPanel" title="关闭" aria-label="关闭">✕</button></div><div class="sub">只标记，不自动生成。重跑前先看废片原因查根因、只改问题这一格，再看分镜卡和报价，点头再花钱。</div>
   <div id="rerunList"></div></div>
+<div id="commentPanel" class="panel" style="right:14px;top:106px;width:360px;max-width:calc(100vw - 28px);max-height:72vh;overflow-y:auto">
+  <div class="panelHead"><h3>审片批注清单</h3><button class="panelClose" data-close="commentPanel" title="关闭" aria-label="关闭">✕</button></div>
+  <div class="sub">当前画布全部批注汇总，未改排前面。批注要写清改哪儿、保留什么，别只写感觉不对；改完标已改好闭环。只汇总当前画布，别的画布切过去看。</div>
+  <input id="commentSearch" placeholder="搜批注/原节点/作者" autocomplete="off">
+  <div class="commentTools">
+    <button id="commentOpenOnly" class="on" title="只看还没改好的批注">只看未改</button>
+    <button id="commentShowAll" title="已改好的也一起看">看全部</button>
+    <button id="commentCopy" title="把未改批注复制成清单，贴给朋友或 agent 逐条改">复制未改清单</button>
+  </div>
+  <div id="commentList"></div></div>
 <div id="srtPanel" class="panel" style="right:14px;top:106px;width:360px;max-width:calc(100vw - 28px);max-height:70vh;overflow-y:auto">
   <div class="panelHead"><h3>字幕校时回写</h3><button class="panelClose" data-close="srtPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">导出 SRT 进剪辑软件对着配音校好时间后，把校好的 SRT 贴回来（或选文件）：按台词文字匹配当前画布的音频/分镜节点，先预览匹配结果，确认才把真时间码写回节点台词行，下次导出不再估时。没匹配上的不硬塞、会列出来；改错了可撤销。</div>
@@ -1151,7 +1168,7 @@ function bindCellButtons(root) {
     const ids = canvas.nodes.filter(n => ['storyboard','image'].includes(n.type)).sort(byShot).map(n => n.id);
     openLightbox(el.dataset.preview, ids);
   }; });
-  root.querySelectorAll('[data-locate]').forEach(el => { el.onclick = () => { $('gridPanel').classList.remove('open'); $('rerunPanel').classList.remove('open'); locateNode(el.dataset.locate); }; });
+  root.querySelectorAll('[data-locate]').forEach(el => { el.onclick = () => { $('gridPanel').classList.remove('open'); $('rerunPanel').classList.remove('open'); $('commentPanel').classList.remove('open'); locateNode(el.dataset.locate); }; });
   root.querySelectorAll('[data-fail]').forEach(el => { el.onclick = async () => {
     const reason = prompt('为什么废？一句话写清（穿帮/变脸/动作错…），重跑前先查根因。留空也能标，但没依据：', '');
     if (reason === null) return;
@@ -1167,7 +1184,7 @@ function bindCellButtons(root) {
 }
 
 /* 面板互斥：同一时间只开一个悬浮层，打开新的自动关旧的，不叠压 */
-const PANEL_IDS = ['toolsMenu','subjectPanel','libraryPanel','gridPanel','rerunPanel','srtPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
+const PANEL_IDS = ['toolsMenu','subjectPanel','libraryPanel','gridPanel','rerunPanel','commentPanel','srtPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
 function closeAllPanels(exceptId) {
   for (const id of PANEL_IDS) {
     if (id === exceptId) continue;
@@ -1182,7 +1199,7 @@ function closeAllPanels(exceptId) {
 function openPanelOnly(id) { closeAllPanels(id); const el = $(id); if (el) el.classList.remove('forceHide'); }
 function togglePanel(id, renderFn) {
   const willOpen = !$(id).classList.contains('open'); if (willOpen) openPanelOnly(id);
-  for (const pid of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','srtPanel']) if (pid !== id) $(pid).classList.remove('open');
+  for (const pid of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','commentPanel','srtPanel']) if (pid !== id) $(pid).classList.remove('open');
   const el = $(id); el.classList.toggle('open');
   if (el.classList.contains('open') && renderFn) renderFn();
 }
@@ -1259,6 +1276,8 @@ function render() {
   renderPresenceOnly();
   $('empty').style.display = canvas.nodes.length ? 'none' : 'block';
   renderPipeline(); renderTimeline(); $('rerunBtn').textContent = '待重跑 ' + canvas.nodes.filter(n => nodeStatus(n) === 'failed').length;
+  $('commentsBtn').textContent = '批注未改 ' + canvas.nodes.filter(n => n.meta && n.meta.commentFor && !n.meta.commentDone).length;
+  if ($('commentPanel').classList.contains('open')) renderCommentList();
   $('searchCount').textContent = (searchQuery || statusFilter || pinFilter) ? canvas.nodes.filter(nodeMatches).length + '/' + canvas.nodes.length : '';
   sizeWorld();
   const openComments = {};
@@ -1433,10 +1452,62 @@ function renderComments(n) {
   $('dCommentList').querySelectorAll('[data-comment-toggle]').forEach(el => {
     el.onclick = async () => {
       const c = canvas.nodes.find(x => x.id === el.dataset.commentToggle); if (!c) return;
-      try {
-        await api('/api/nodes/' + c.id, { method:'PATCH', body: JSON.stringify({ meta:{ commentDone: !c.meta.commentDone, pin: c.meta.commentDone ? 'yellow' : 'green' }, version:c.version }) });
-        toast(c.meta.commentDone ? '批注重新打开了，还没改好' : '批注标已改好，闭环了');
-      } catch (e) { toast(e.message, true); }
+      await toggleCommentDone(c);
+    };
+  });
+}
+function commentText(c) { return String(c.content || '').split('\n\n（批注对象：')[0].trim(); }
+async function toggleCommentDone(c) {
+  try {
+    await api('/api/nodes/' + c.id, { method:'PATCH', body: JSON.stringify({ meta:{ commentDone: !c.meta.commentDone, pin: c.meta.commentDone ? 'yellow' : 'green' }, version:c.version }) });
+    toast(c.meta.commentDone ? '批注重新打开了，还没改好' : '批注标已改好，闭环了');
+    return true;
+  } catch (e) { toast(e.message, true); return false; }
+}
+let commentShowDone = false;
+function allComments() {
+  const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
+  return canvas.nodes.filter(x => x.meta && x.meta.commentFor)
+    .map(c => ({ c, target: byId[c.meta.commentFor] || null }))
+    .sort((a, b) => (!!a.c.meta.commentDone - !!b.c.meta.commentDone) || ((a.c.createdAt || 0) - (b.c.createdAt || 0)));
+}
+function buildCommentChecklist() {
+  const open = allComments().filter(({ c }) => !c.meta.commentDone);
+  if (!open.length) return '';
+  return ['审片批注未改清单（改哪儿、保留什么都写在每条里；改完回画布标已改好）',
+    ...open.map(({ c, target }, i) => `${i + 1}. 「${target ? target.title : '原节点已删'}」${target ? '（' + (LABELS[target.type] || target.type) + '·' + STATUS_LABELS[nodeStatus(target)] + '）' : ''}：${commentText(c)}（${c.author}）`)].join('\n');
+}
+/* 批注未改清单（学 TapNow 批注贴内容旁但无已解决状态、LibTV 批注回流改片，自有汇总闭环）：
+   上轮批注只能逐个节点详情里看，攒多了没人知道还剩几条；这里汇总当前画布，未改排前面。 */
+function renderCommentList() {
+  const q = ($('commentSearch').value || '').trim().toLowerCase();
+  $('commentOpenOnly').classList.toggle('on', !commentShowDone);
+  $('commentShowAll').classList.toggle('on', commentShowDone);
+  const all = allComments();
+  const openN = all.filter(({ c }) => !c.meta.commentDone).length;
+  const list = all.filter(({ c, target }) =>
+    (commentShowDone || !c.meta.commentDone) &&
+    (!q || [commentText(c), c.author, target ? target.title : '原节点已删'].join(' ').toLowerCase().includes(q)));
+  $('commentList').innerHTML =
+    `<div class="sub">未改 ${openN} 条 · 已改好 ${all.length - openN} 条${q ? ' · 搜索命中 ' + list.length + ' 条' : ''}</div>` +
+    (list.length ? list.map(({ c, target }) => `
+    <div class="subjectCard commentCard ${c.meta.commentDone ? 'done' : ''}"><div>
+      <div class="t">${target ? esc(target.title) : '原节点已删'}<span class="badge ${c.meta.commentDone ? 'badge-done' : 'badge-review'}">${c.meta.commentDone ? '已改好' : '未改'}</span></div>
+      <div class="d">${target ? (LABELS[target.type] || target.type) + ' · ' + STATUS_LABELS[nodeStatus(target)] + ' · ' : ''}批注人 ${esc(c.author)}</div>
+      <div class="cText">${esc(commentText(c))}</div>
+      <div class="row" style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        ${target ? `<button data-comment-goto="${target.id}">去原节点</button>` : ''}
+        <button data-comment-goto="${c.id}">定位批注</button>
+        <button data-comment-done="${c.id}">${c.meta.commentDone ? '重新打开' : '标已改好'}</button>
+      </div></div></div>`).join('')
+    : `<div class="emptyState">${all.length ? (q ? '没搜到，换个词试试。' : '未改批注清零，好事。点「看全部」能回看已改好的。') : '当前画布还没有批注。点开任意节点，在详情「审片批注」里贴第一条。'}</div>`);
+  $('commentList').querySelectorAll('[data-comment-goto]').forEach(el => {
+    el.onclick = () => { $('commentPanel').classList.remove('open'); locateNode(el.dataset.commentGoto); };
+  });
+  $('commentList').querySelectorAll('[data-comment-done]').forEach(el => {
+    el.onclick = async () => {
+      const c = canvas.nodes.find(x => x.id === el.dataset.commentDone); if (!c) return;
+      if (await toggleCommentDone(c)) { try { canvas = await api('/api/canvas'); render(); } catch { renderCommentList(); } }
     };
   });
 }
@@ -1956,7 +2027,7 @@ function closeSheet(id) {
   if (id === 'chat' || id === 'timeline') el.classList.add('forceHide');
   if (id === 'timeline') el.classList.add('tlHidden');
 }
-for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','srtPanel','presencePanel','detail','chat','timeline']) {
+for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','commentPanel','srtPanel','presencePanel','detail','chat','timeline']) {
   const el = $(sheetId); if (!el) continue;
   let sheetStartY = null, sheetDy = 0, sheetStartT = 0;
   el.addEventListener('touchstart', (ev) => {
@@ -1989,6 +2060,17 @@ for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','s
 $('subjectBtn').onclick = () => togglePanel('subjectPanel', renderSubjects);
 $('gridBtn').onclick = () => togglePanel('gridPanel', renderGrid);
 $('rerunBtn').onclick = () => togglePanel('rerunPanel', renderRerun);
+$('commentsBtn').onclick = () => togglePanel('commentPanel', renderCommentList);
+$('commentOpenOnly').onclick = () => { commentShowDone = false; renderCommentList(); };
+$('commentShowAll').onclick = () => { commentShowDone = true; renderCommentList(); };
+$('commentSearch').addEventListener('input', renderCommentList);
+$('commentCopy').onclick = () => {
+  const text = buildCommentChecklist();
+  if (!text) { toast('当前画布没有未改批注，不用复制'); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(() => toast('未改批注清单已复制，贴给朋友或 agent 逐条改')).catch(() => toast(text));
+  else toast(text);
+};
 $('timelineBtn').onclick = () => {
   const t = $('timeline'); t.style.display = ''; t.classList.remove('forceHide');
   if (!t.classList.contains('open') && t.classList.contains('tlHidden')) openPanelOnly('timeline');
@@ -2227,6 +2309,9 @@ function buildShotTable() {
   lines.push(...(issues.length ? issues : ['- 无：分镜/视频都连了已锁资产（仍需逐镜人工审）']));
   const rerun = canvas.nodes.filter(n => nodeStatus(n) === 'failed').sort(byShot);
   lines.push('', '## 待重跑清单（只标记，不自动生成）', ...(rerun.length ? ['- 废片原因分类统计：' + failReasonStats(rerun).map(([k,c]) => k + ' ' + c + ' 个').join('、') + '（先查最多一类的根因）', ...rerun.map(n => `- ${n.title}（${LABELS[n.type] || n.type}）：废片原因 ${(n.meta && n.meta.failReason) || '未填——重跑前先补'}`)] : ['- 无']));
+  const openCmts = allComments().filter(({ c }) => !c.meta.commentDone);
+  lines.push('', '## 审片批注未改清单（先按批注改、标已改好，再谈付费重跑）',
+    ...(openCmts.length ? openCmts.map(({ c, target }) => `- 「${target ? target.title : '原节点已删'}」：${commentText(c).replace(/\n/g, ' ')}（${c.author}）`) : ['- 无']));
   lines.push('', '## 提示词四段式自查（学自 TapTV 公开作品结构，自有表述）',
     '- 主体+动作：谁在动、怎样动，先写清；参考图锁脸，不靠纯文字描述长相',
     '- 环境+光线：光源点名+时段，唯一主光写清',

@@ -383,6 +383,7 @@ async function main() {
 
     console.log('[审片批注]');
     check('页面含审片批注（贴批注/标已改好/未改标记）', html.includes('id="dCommentAdd"') && html.includes('贴批注') && html.includes('renderComments') && html.includes('标已改好') && html.includes('commentMark') && html.includes('批注对象：'));
+    check('页面含批注未改清单（汇总面板/只看未改/复制清单/分镜表带批注）', html.includes('id="commentPanel"') && html.includes('id="commentsBtn"') && html.includes('renderCommentList') && html.includes('buildCommentChecklist') && html.includes('复制未改清单') && html.includes('审片批注未改清单'));
     const cmtTarget = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'video', title: '第2镜成片', content: '产品特写' }) });
     const cmt = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '批注·第2镜成片', content: '第2秒产品太小，放大并保留校服颜色', status: 'draft', meta: { pin: 'yellow', commentFor: cmtTarget.data.id, commentDone: false } }) });
     check('批注节点保留 commentFor 指向目标', cmt.status === 201 && cmt.data.meta.commentFor === cmtTarget.data.id && cmt.data.meta.commentDone === false, JSON.stringify(cmt.data).slice(0, 300));

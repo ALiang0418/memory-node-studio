@@ -442,6 +442,16 @@ async function main() {
     const arr = (mainWithArrivals.data.arrivals || []).find(a => a.id === otherArrival.data.id);
     check('主画布推送带别画布到货摘要（节点本体仍隔离）', !!arr && arr.canvasId === cv.data.id && arr.canvasName === '开篇·外星人' && arr.type === 'video' && !mainWithArrivals.data.nodes.some(n => n.id === otherArrival.data.id) && !('content' in arr), JSON.stringify(arr));
 
+
+    console.log('[收拢成堆]');
+    check('页面含收拢成堆（批量入口+黄徽章展开收起+只改排布）', html.includes('id="batchStack"') && html.includes('收拢成堆') && html.includes('data-stack-toggle') && html.includes('stackHiddenIds') && html.includes('只改排布不改内容和连线'));
+    const stkA = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '堆图A', meta: { stackId: 'stk-test-1', stackLabel: '测试堆' } }) });
+    const stkB = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '堆图B', meta: { stackId: 'stk-test-1', stackLabel: '测试堆' } }) });
+    check('堆标记存入并清洗（stackId/stackLabel 保留）', stkA.data.meta.stackId === 'stk-test-1' && stkB.data.meta.stackLabel === '测试堆', JSON.stringify(stkA.data.meta));
+    const stkLib = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: stkA.data.id }) });
+    const stkLibItem = (await req('/api/library', { headers: auth })).data.library.find(i => i.id === stkLib.data.id);
+    check('存素材库副本不带堆标记（防串堆）', !!stkLibItem && !stkLibItem.meta.stackId, JSON.stringify(stkLibItem && stkLibItem.meta));
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

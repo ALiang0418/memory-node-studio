@@ -263,6 +263,9 @@
   #dRefs b { color:#ffd479; }
   #dRefs a { color:#9db4ff; cursor:pointer; text-decoration:underline; }
   /* 审片批注贴节点旁（学 TapNow 画布批注、LibTV 批注回流改片）：意见跟着镜头走，不在全局聊天里丢 */
+  .stackMark { display:inline-block; font-size:11px; color:#0e1430; background:#ffd479; border-radius:999px; padding:1px 8px; margin-left:6px; white-space:nowrap; cursor:pointer; font-weight:650; }
+  .node.stacked { box-shadow: 6px 6px 0 -1px #232c63, 12px 12px 0 -2px #1a2250, 0 8px 28px #0009; }
+  .node.inStackOpen { outline:1px dashed #ffd47988; outline-offset:3px; }
   .commentMark { font-size:11px; color:#ffd479; background:rgba(255,212,121,.14); border-radius:999px; padding:1px 7px; margin-left:6px; white-space:nowrap; }
   #dCommentBox { margin-top:12px; }
   #dCommentBox .cHead { font-size:12px; color:#ffd479; line-height:1.6; }
@@ -594,6 +597,7 @@
   <button id="batchTemplate" title="把选中的一组节点连同内部连线存成整组模板，别的画布一键整组应用（学 TapNow Templates）">存为整组模板</button>
   <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
+  <button id="batchStack" title="把选中的一批同类节点收拢成一堆、只占一个位置（学 TapNow Stack）；点堆上的黄徽章展开/收起，只改排布不改内容和连线，展开后都在原位">收拢成堆</button>
   <button id="batchCopy" title="复制选中的一组节点（含内部连线），切到别的画布按 Ctrl+V 整链粘贴成草稿（学 TapNow Ctrl+C/Ctrl+V 复制粘贴节点）">复制所选 Ctrl+C</button>
   <button id="batchClear">取消多选</button>
   <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；Ctrl+C 复制整链、切画布 Ctrl+V 粘贴；已锁/已点头不批量，逐个点头</span></div>
@@ -827,7 +831,7 @@ function renderMinimap() {
   mmBounds={minX,minY,sc,ox,oy};
   const vx=(-pan.x)/zoom, vy=(-pan.y)/zoom, vw=innerWidth/zoom, vh=innerHeight/zoom;
   mm.innerHTML='<span class="mmTitle">小地图</span>'
-    + canvas.nodes.map(n=>`<span class="mmDot ${n.id===selectedId?'sel':''} ${nodeStatus(n)==='failed'?'failed':''}" style="left:${ox+(n.x+110-minX)*sc}px;top:${oy+(n.y+40-minY)*sc}px"></span>`).join('')
+    + canvas.nodes.filter(n=>!stackHiddenIds().has(n.id)).map(n=>`<span class="mmDot ${n.id===selectedId?'sel':''} ${nodeStatus(n)==='failed'?'failed':''}" style="left:${ox+(n.x+110-minX)*sc}px;top:${oy+(n.y+40-minY)*sc}px"></span>`).join('')
     + `<span class="mmView" style="left:${ox+(vx-minX)*sc}px;top:${oy+(vy-minY)*sc}px;width:${Math.max(10,vw*sc)}px;height:${Math.max(8,vh*sc)}px"></span>`;
 }
 
@@ -1033,9 +1037,28 @@ function sizeWorld() {
     for (const id of ['edges','edgeLabels']) { const el = $(id); el.style.width = mx + 'px'; el.style.height = my + 'px'; el.setAttribute('viewBox', `0 0 ${mx} ${my}`); }
   }
 }
+/* 收拢成堆（学 TapNow Stack nodes：一批同类节点收成一堆占一个位置，点开看、再点收起；
+   只改排布不改内容/连线/状态，节点坐标不动，展开即回原位；展开是本机视角，不影响朋友） */
+const expandedStacks = new Set();
+function stackGroups() {
+  const g = new Map();
+  for (const n of canvas.nodes) { const sid = n.meta && n.meta.stackId; if (!sid) continue;
+    if (!g.has(sid)) g.set(sid, []); g.get(sid).push(n); }
+  for (const list of g.values()) list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id)));
+  return g;
+}
+function stackHiddenIds() {
+  const hidden = new Set();
+  for (const [sid, list] of stackGroups()) {
+    if (list.length < 2 || expandedStacks.has(sid)) continue;
+    for (const n of list.slice(1)) hidden.add(n.id); // 代表卡留着，其余收起
+  }
+  return hidden;
+}
 function renderEdges() {
   const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
-  const visEdges = canvas.edges.filter(e => byId[e.from] && byId[e.to]);
+  const stackHidden = stackHiddenIds();
+  const visEdges = canvas.edges.filter(e => byId[e.from] && byId[e.to] && !stackHidden.has(e.from) && !stackHidden.has(e.to));
   $('edges').innerHTML = '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7f8cd6"/></marker></defs>' + visEdges.map(e => {
     const a = byId[e.from], b = byId[e.to];
     const x1 = a.x + 110, y1 = a.y + 40, x2 = b.x + 110, y2 = b.y + 40;
@@ -1095,6 +1118,7 @@ function downstreamIds(id) {
 }
 function locateNode(id) {
   const n = canvas.nodes.find(x => x.id === id); if (!n) return;
+  if (n.meta && n.meta.stackId) expandedStacks.add(n.meta.stackId); // 定位到堆里的节点先展开，别跳到看不见的地方
   selectedId = id; highlightIds = null; highlightSubject = null;
   zoom = Math.max(zoom, 0.8);
   pan.x = innerWidth / 2 - (n.x + 110) * zoom;
@@ -1342,7 +1366,7 @@ function nodeMatches(n) {
   if (pinFilter && pinFilter !== 'none' && (!n.meta || n.meta.pin !== pinFilter)) return false;
   if (!searchQuery) return true;
   const q = searchQuery.toLowerCase();
-  return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || '', (n.meta && n.meta.failReason) || ''].join(' ').toLowerCase().includes(q);
+  return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || '', (n.meta && n.meta.failReason) || '', (n.meta && n.meta.stackLabel) || ''].join(' ').toLowerCase().includes(q);
 }
 function render() {
   if (canvas.canvases) {
@@ -1374,9 +1398,12 @@ function render() {
   const openComments = {};
   for (const c of canvas.nodes) if (c.meta && c.meta.commentFor && !c.meta.commentDone) openComments[c.meta.commentFor] = (openComments[c.meta.commentFor] || 0) + 1;
   const nodesEl = $('nodes');
-  nodesEl.innerHTML = canvas.nodes.map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${multiIds.has(n.id) ? 'multi' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
-      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}${openComments[n.id] ? `<span class="commentMark" title="这个节点旁有还没改好的审片批注，点开详情看">💬批注 ${openComments[n.id]} 未改</span>` : ''}
+  const stacks = stackGroups(); const stackHidden = stackHiddenIds();
+  const stackInfo = {}; // id -> {sid,count,label,isRep,open}
+  for (const [sid, list] of stacks) if (list.length >= 2) list.forEach((m, i) => stackInfo[m.id] = { sid, count: list.length, label: (list[0].meta && list[0].meta.stackLabel) || '', isRep: i === 0, open: expandedStacks.has(sid) });
+  nodesEl.innerHTML = canvas.nodes.filter(n => !stackHidden.has(n.id)).map(n => `
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${multiIds.has(n.id) ? 'multi' : ''} ${stackInfo[n.id] && stackInfo[n.id].isRep && !stackInfo[n.id].open ? 'stacked' : ''} ${stackInfo[n.id] && stackInfo[n.id].open ? 'inStackOpen' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}${stackInfo[n.id] && stackInfo[n.id].isRep ? `<span class="stackMark" data-stack-toggle="${esc(stackInfo[n.id].sid)}" title="这一堆共 ${stackInfo[n.id].count} 个节点收在一起，只改排布不改内容和连线；点徽章${stackInfo[n.id].open ? '收起' : '展开看全部，展开后都在原位'}">🗂 ${esc(stackInfo[n.id].label || '一堆')} · ${stackInfo[n.id].count} 个 · ${stackInfo[n.id].open ? '点收起' : '点展开'}</span>` : ''}${openComments[n.id] ? `<span class="commentMark" title="这个节点旁有还没改好的审片批注，点开详情看">💬批注 ${openComments[n.id]} 未改</span>` : ''}
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
       ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
@@ -1470,6 +1497,9 @@ function renderBatchBar() {
   bar.style.display = multiIds.size ? 'flex' : 'none';
   $('batchCount').textContent = '已多选 ' + multiIds.size + ' 个';
   const cmp = $('batchCompare'); if (cmp) cmp.disabled = multiIds.size !== 2;
+  const stk = $('batchStack'); if (stk) { const sel = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+    const sameStack = sel.length >= 2 && sel.every(n => n.meta && n.meta.stackId && n.meta.stackId === sel[0].meta.stackId);
+    stk.disabled = sel.length < 2; stk.textContent = sameStack ? '散开所选（出堆）' : '收拢成堆'; stk.dataset.mode = sameStack ? 'unstack' : 'stack'; }
   const dl = $('batchDownload'); if (dl) { const c = downloadableSelected().length; dl.disabled = !c; dl.textContent = c ? '批量下载源文件（' + c + '）' : '批量下载源文件'; }
 }
 function openCompare() {
@@ -1498,6 +1528,12 @@ async function batchApply(makeBody, label) {
   toast(label + ' ' + ok + '/' + ids.length + ' 个' + (ok < ids.length ? '，没成的多半是版本冲突，刷新后再试' : ''));
 }
 function bindNodes() {
+  document.querySelectorAll('[data-stack-toggle]').forEach(el => {
+    el.addEventListener('pointerdown', (ev) => { ev.stopPropagation();
+      const sid = el.dataset.stackToggle;
+      expandedStacks.has(sid) ? expandedStacks.delete(sid) : expandedStacks.add(sid);
+      render(); });
+  });
   document.querySelectorAll('.node').forEach(el => {
     el.addEventListener('dblclick', (ev) => { ev.stopPropagation(); openLightbox(el.dataset.id); });
     el.addEventListener('touchend', (ev) => { const now = Date.now();
@@ -1865,6 +1901,21 @@ async function pasteNodes() {
   finally { pasteBusy = false; }
 }
 $('batchCopy').onclick = copySelectedNodes;
+$('batchStack').onclick = async () => {
+  const sel = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+  if (sel.length < 2) { toast('先 Shift 多选至少两个同类节点，再收拢成堆', true); return; }
+  if ($('batchStack').dataset.mode === 'unstack') {
+    await batchApply(() => ({ meta:{ stackId:'', stackLabel:'' } }), '已散开出堆');
+    multiIds.clear(); try { canvas = await api('/api/canvas'); } catch {} render(); return;
+  }
+  if (sel.length > 50) { toast('一堆最多 50 个，先缩小选择', true); return; }
+  const label = prompt('给这一堆起个名（如：开篇资产图 / 废片候选）：', sel[0].title.slice(0, 20));
+  if (label === null) return;
+  const sid = 'stk-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  await batchApply(() => ({ meta:{ stackId: sid, stackLabel: label.trim().slice(0, 60) } }), '已收拢成堆（点黄徽章展开）');
+  expandedStacks.delete(sid); multiIds.clear();
+  try { canvas = await api('/api/canvas'); } catch {} render();
+};
 $('pasteBtn').onclick = pasteNodes;
 /* 建下游（学 TapNow 选中节点右侧 + 建下游、LibTV 从节点拉出下一节点）：
    按流水线顺序推下一类型，新节点草稿起步、自动连线，不继承已锁/已点头 */

@@ -1495,10 +1495,15 @@ function commentsFor(id) {
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 }
 const commentReplyDrafts = {}; // 回复草稿按批注 id 存，朋友新贴批注触发重绘时不吃掉正在打的字
+const commentReplyEditing = {}; // 正在改自己的回复：key=批注id:回复id，值=草稿，重绘不吃字（学 TapNow 只能改自己的）
 function commentReplies(c) { return (c.meta && Array.isArray(c.meta.commentReplies)) ? c.meta.commentReplies : []; }
 function commentThreadHtml(c) {
   const replies = commentReplies(c);
-  return `<div class="cThread">${replies.map(r => `<div class="cReply">${esc(r.text)}<div class="cMeta">${esc(r.author)} 回复${r.author === myName ? `<button data-reply-del="${c.id}:${r.id}" title="只能删自己的回复">删回复</button>` : ''}</div></div>`).join('')}
+  return `<div class="cThread">${replies.map(r => {
+    const key = c.id + ':' + r.id;
+    if (r.author === myName && key in commentReplyEditing) return `<div class="cReply"><div class="cReplyRow"><input data-reply-edit-input="${key}" maxlength="300" value="${esc(commentReplyEditing[key])}"><button data-reply-save="${key}">保存</button><button data-reply-cancel="${key}">取消</button></div></div>`;
+    return `<div class="cReply">${esc(r.text)}<div class="cMeta">${esc(r.author)} 回复${r.editedAt ? '（已编辑）' : ''}${r.author === myName ? `<button data-reply-edit="${key}" data-reply-text="${esc(r.text)}" title="只能改自己的回复">改回复</button><button data-reply-del="${key}" title="只能删自己的回复">删回复</button>` : ''}</div></div>`;
+  }).join('')}
     <div class="cReplyRow"><input data-reply-input="${c.id}" maxlength="300" placeholder="回复这条批注：改了什么、保留什么" value="${esc(commentReplyDrafts[c.id] || '')}"><button data-reply-add="${c.id}" title="回复跟这条批注成串，朋友在详情和清单里都看得见，不散到聊天栏">回复</button></div></div>`;
 }
 function wireCommentThread(root) {
@@ -1515,6 +1520,26 @@ function wireCommentThread(root) {
         await api('/api/nodes/' + id + '/replies', { method:'POST', body: JSON.stringify({ text }) });
         delete commentReplyDrafts[id];
         toast('回复贴上了，跟这条批注成串');
+        try { canvas = await api('/api/canvas'); render(); } catch {}
+      } catch (e) { toast(e.message, true); }
+    };
+  });
+  root.querySelectorAll('[data-reply-edit]').forEach(el => {
+    el.onclick = () => { commentReplyEditing[el.dataset.replyEdit] = el.dataset.replyText || ''; render(); const inp = document.querySelector(`[data-reply-edit-input="${el.dataset.replyEdit}"]`); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } };
+  });
+  root.querySelectorAll('[data-reply-edit-input]').forEach(inp => {
+    inp.addEventListener('input', () => { commentReplyEditing[inp.dataset.replyEditInput] = inp.value; });
+    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const b = root.querySelector(`[data-reply-save="${inp.dataset.replyEditInput}"]`); if (b) b.click(); } if (ev.key === 'Escape') { delete commentReplyEditing[inp.dataset.replyEditInput]; render(); } });
+  });
+  root.querySelectorAll('[data-reply-cancel]').forEach(el => { el.onclick = () => { delete commentReplyEditing[el.dataset.replyCancel]; render(); }; });
+  root.querySelectorAll('[data-reply-save]').forEach(el => {
+    el.onclick = async () => {
+      const key = el.dataset.replySave; const [cid, rid] = key.split(':');
+      const text = String(commentReplyEditing[key] || '').trim();
+      if (!text) { toast('回复不能为空，写清改了什么、保留什么', true); return; }
+      try {
+        await api('/api/nodes/' + cid + '/replies/' + rid, { method:'PATCH', body: JSON.stringify({ text }) });
+        delete commentReplyEditing[key]; toast('回复改好了');
         try { canvas = await api('/api/canvas'); render(); } catch {}
       } catch (e) { toast(e.message, true); }
     };

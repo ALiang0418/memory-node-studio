@@ -64,6 +64,7 @@ function cleanMeta(meta) {
       author: String((r && r.author) || '').slice(0, 60),
       text: String((r && r.text) || '').trim().slice(0, 300),
       at: Number.isFinite(r && r.at) ? r.at : 0,
+      editedAt: Number.isFinite(r && r.editedAt) ? r.editedAt : 0,
     })).filter(r => r.id && r.text),
   };
 }
@@ -987,6 +988,20 @@ const server = http.createServer(async (req, res) => {
         node.version += 1; node.updatedAt = now();
         audit(actor.name, 'comment_reply', node.title); saveDb(); broadcastCanvas();
         return sendJson(res, 201, node);
+      }
+      if (replyMatch && req.method === 'PATCH' && replyMatch[2]) {
+        const node = db.nodes.find(n => n.id === replyMatch[1]);
+        if (!node) return sendJson(res, 404, { error: '批注不存在' });
+        node.meta = cleanMeta(node.meta);
+        const r = node.meta.commentReplies.find(x => x.id === replyMatch[2]);
+        if (!r) return sendJson(res, 404, { error: '这条回复不存在' });
+        if (r.author !== actor.name) return sendJson(res, 403, { error: '只能改自己的回复，别人的意见不能替他改' });
+        const text = String(body.text || '').trim().slice(0, 300);
+        if (!text) return sendJson(res, 400, { error: '回复不能为空，写清改了什么、保留什么' });
+        r.text = text; r.editedAt = now();
+        node.version += 1; node.updatedAt = now();
+        audit(actor.name, 'comment_reply_edit', node.title); saveDb(); broadcastCanvas();
+        return sendJson(res, 200, node);
       }
       if (replyMatch && req.method === 'DELETE' && replyMatch[2]) {
         const node = db.nodes.find(n => n.id === replyMatch[1]);

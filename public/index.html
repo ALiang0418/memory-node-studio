@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1026">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="回忆节点">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <title>回忆节点创作空间</title>
 <style>
   * { box-sizing: border-box; }
@@ -535,6 +543,10 @@
     .panel.sheetFull::before, #detail.sheetFull::before, #presencePanel.sheetFull::before,
     #chat.sheetFull::before, #timeline.sheetFull::before { width:64px; background:rgba(255,214,120,.75); }
     .sheetPullUp::before { background:rgba(255,214,120,.9) !important; }
+    /* 把手一次性文字提示：第一次在手机开面板时点明手势，用过一次就消失（本机记住） */
+    body.sheetHintOn .panel.open::after, body.sheetHintOn #detail::after, body.sheetHintOn #presencePanel::after {
+      content:"点把手全展开 · 下滑收起"; position:absolute; top:15px; left:50%; transform:translateX(-50%);
+      font-size:11px; color:rgba(205,214,255,.75); white-space:nowrap; pointer-events:none; }
   }
 
   /* 多色 Pin 组条（学 TapNow 顶部 Pin 条按色分组、点组开列表定位）：住进现有筛选行，不新增顶栏按钮 */
@@ -594,6 +606,7 @@
         <button id="pasteBtn" title="把刚复制的节点（Ctrl+C 复制选中/多选，含内部连线）粘贴到当前画布视野中心，全部草稿起步不继承已锁/已点头（学 TapNow 复制粘贴节点）">粘贴复制的节点 Ctrl+V</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
         <button id="notifyBtn" title="朋友/agent 把新的图片/视频/音频放上当前或别的画布时提醒你回来验收（学 LibTV 后台生成完成提醒）；页面关掉收不到，不是手机推送">新结果提醒</button>
+        <button id="installBtn" title="把创作空间装到手机/电脑桌面，像 App 一样全屏打开（学 LibTV 手机 App 的入口）；还是同一个网站、同一张画布，不用重新注册">装到桌面（像 App 打开）</button>
         <button id="trashBtn" title="历史回收站：删掉的节点在这里找回，恢复后草稿起步须重新审">历史回收站 0</button>
         <div class="menuGroup">切换画布</div>
         <div id="canvasMenuList"></div>
@@ -2668,6 +2681,9 @@ function closeSheet(id) {
   if (id === 'chat' || id === 'timeline') el.classList.add('forceHide');
   if (id === 'timeline') el.classList.add('tlHidden');
 }
+/* 把手一次性提示：手机上没用过抽屉手势时显示文字说明，用过一次（点/上滑/下滑）就记下不再显示 */
+try { if (innerWidth <= 860 && localStorage.getItem('mn_sheet_hint_done') !== '1') document.body.classList.add('sheetHintOn'); } catch {}
+function sheetHintDone() { document.body.classList.remove('sheetHintOn'); try { localStorage.setItem('mn_sheet_hint_done', '1'); } catch {} }
 for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','commentPanel','srtPanel','presencePanel','detail','chat','timeline']) {
   const el = $(sheetId); if (!el) continue;
   let sheetStartY = null, sheetDy = 0, sheetStartT = 0;
@@ -2689,9 +2705,10 @@ for (const sheetId of ['subjectPanel','libraryPanel','gridPanel','rerunPanel','c
     if (sheetStartY === null) return;
     const dy = sheetDy, quickTap = Math.abs(dy) < 10 && Date.now() - sheetStartT < 350;
     sheetStartY = null; sheetDy = 0; el.classList.remove('sheetDragging', 'sheetPullUp'); el.style.transform = '';
-    if (quickTap) el.classList.toggle('sheetFull'); /* 点把手在半展开/全展开间切换 */
-    else if (dy < -48) el.classList.add('sheetFull'); /* 上滑全展开看长详情 */
+    if (quickTap) { el.classList.toggle('sheetFull'); sheetHintDone(); } /* 点把手在半展开/全展开间切换 */
+    else if (dy < -48) { el.classList.add('sheetFull'); sheetHintDone(); } /* 上滑全展开看长详情 */
     else if (dy > 72) {
+      sheetHintDone();
       if (el.classList.contains('sheetFull')) el.classList.remove('sheetFull'); /* 全展开先回半展开 */
       else closeSheet(sheetId);
     }
@@ -3373,6 +3390,35 @@ $('notifyBtn').onclick = toggleNotify;
 $('arrivalDismiss').onclick = () => { $('arrivalPill').style.display = 'none'; };
 $('arrivalGo').onclick = () => goArrival();
 renderNotifyBtn();
+
+/* 装到桌面（PWA 可安装层，学 LibTV 手机 App 入口）：同一网站全屏打开，不另注册账号；
+   真推送仍未做（要推送订阅通道），装到桌面不等于关掉也能收到提醒，文案不冒充。
+   service worker 只缓存外壳、导航网络优先，API/素材永不缓存（见 /sw.js）。 */
+let installPromptEvent = null;
+function isStandaloneApp() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function renderInstallBtn() {
+  const b = $('installBtn'); if (!b) return;
+  b.textContent = isStandaloneApp() ? '已装到桌面（正以 App 方式打开）' : '装到桌面（像 App 打开）';
+}
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPromptEvent = e; renderInstallBtn(); });
+addEventListener('appinstalled', () => { installPromptEvent = null; renderInstallBtn(); toast('装好了：以后点桌面图标就能全屏打开创作空间'); });
+$('installBtn').onclick = async () => {
+  if (isStandaloneApp()) { toast('已经是桌面 App 方式打开了，不用再装'); return; }
+  if (installPromptEvent) {
+    installPromptEvent.prompt();
+    try { const choice = await installPromptEvent.userChoice; if (choice && choice.outcome === 'accepted') toast('正在装到桌面…'); } catch {}
+    installPromptEvent = null; return;
+  }
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/.test(ua)) toast('iPhone/iPad：点浏览器「分享」→「添加到主屏幕」，桌面就多一个回忆节点图标');
+  else if (/Android/.test(ua)) toast('安卓：点浏览器右上角菜单 →「安装应用/添加到主屏幕」，桌面就多一个回忆节点图标');
+  else toast('电脑：点浏览器地址栏右侧的安装图标，或菜单里「安装回忆节点创作空间」');
+};
+renderInstallBtn();
+if ('serviceWorker' in navigator && !window.__MEMORY_NODE_BASE__ &&
+    (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
 
 let eventSource = null;
 function forceLogout(msg) {

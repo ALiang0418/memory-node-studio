@@ -477,6 +477,21 @@ async function main() {
     check('页面含整理所选布局（批量入口+只改位置+堆内不碰+可撤）', html.includes('id="batchLayout"') && html.includes('整理所选布局') && html.includes('planAutoLayout') && html.includes('只改这') && html.includes('先展开并散开出堆再整理') && html.includes('Ctrl+Z 可撤'));
     check('布局按连线深度分列、同列按镜号、锚点留原区域', html.includes('depthOf') && html.includes('TYPE_RANK') && html.includes('anchorX') && html.includes('shotNo') && html.includes('连线成环时断开'));
 
+    console.log('[装到桌面 PWA + 把手提示]');
+    check('页面含装到桌面入口（工具菜单内+安装提示+已装状态）', html.includes('id="installBtn"') && html.includes('装到桌面（像 App 打开）') && html.includes('beforeinstallprompt') && html.includes('已装到桌面') && html.includes('rel="manifest"'));
+    check('页面含把手一次性文字提示（用过就消失）', html.includes('点把手全展开 · 下滑收起') && html.includes('mn_sheet_hint_done') && html.includes('sheetHintDone'));
+    const manifestRes = await fetch(BASE + '/manifest.webmanifest');
+    const manifest = await manifestRes.json().catch(() => ({}));
+    check('manifest 可读（名称/standalone/192+512 图标）', manifestRes.status === 200 && manifest.short_name === '回忆节点' && manifest.display === 'standalone' && manifest.icons.some(i => i.sizes === '192x192') && manifest.icons.some(i => i.sizes === '512x512'));
+    const iconRes = await fetch(BASE + '/icons/icon-512.png');
+    const iconBuf = Buffer.from(await iconRes.arrayBuffer());
+    check('512 图标是真 PNG', iconRes.status === 200 && iconBuf.length > 1000 && iconBuf[0] === 0x89 && iconBuf[1] === 0x50);
+    const swRes = await fetch(BASE + '/sw.js');
+    const swText = await swRes.text();
+    check('service worker 不缓存 API/素材、导航网络优先', swRes.status === 200 && swText.includes("startsWith('/api/')") && swText.includes("startsWith('/assets/')") && swText.includes("e.request.mode === 'navigate'"));
+    const pwaTraversal = await fetch(BASE + '/icons/../server.js');
+    check('PWA 静态白名单防路径穿越', pwaTraversal.status === 404 || !(await pwaTraversal.text()).includes('createServer'));
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

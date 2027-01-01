@@ -859,6 +859,22 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
       return res.end(mcpAppHtml(url.pathname === '/mcp-app.html' ? base : ''));
     }
+    // PWA 可安装层（装到手机/电脑桌面像 App 打开；只发白名单静态文件，防路径穿越）
+    const PWA_FILES = {
+      '/manifest.webmanifest': ['public/manifest.webmanifest', 'application/manifest+json; charset=utf-8', 'no-cache'],
+      '/sw.js': ['public/sw.js', 'text/javascript; charset=utf-8', 'no-cache'],
+      '/icons/icon-192.png': ['public/icons/icon-192.png', 'image/png', 'public, max-age=604800'],
+      '/icons/icon-512.png': ['public/icons/icon-512.png', 'image/png', 'public, max-age=604800'],
+      '/icons/apple-touch-icon.png': ['public/icons/apple-touch-icon.png', 'image/png', 'public, max-age=604800'],
+    };
+    if (req.method === 'GET' && PWA_FILES[url.pathname]) {
+      const [rel, type, cache] = PWA_FILES[url.pathname];
+      try {
+        const buf = fs.readFileSync(path.join(__dirname, rel));
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache });
+        return res.end(buf);
+      } catch { return sendJson(res, 404, { error: '文件不存在' }); }
+    }
     if (req.method === 'GET' && url.pathname === '/health') {
       ensureCanvases(); return sendJson(res, 200, { ok: true, name: 'memory-node-studio', nodes: db.nodes.length, canvases: db.canvases.map(c => ({ id: c.id, name: c.name, nodes: db.nodes.filter(n => n.canvasId === c.id).length })), online: presenceList(), library: ensureLibrary().length, templates: ensureTemplates().length, trash: ensureTrash().length, elements: ensureElements().length, assets: { count: assetManifest().length, approxMB: Math.round(assetManifest().reduce((a,x)=>a+x.approxBytes,0)/104857.6)/10, missing: missingAssetIds().length }, mcpAppsSpec: MCP_APPS_SPEC });
     }

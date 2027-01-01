@@ -467,6 +467,7 @@ async function main() {
     check('页面含打组分区（批量入口+Ctrl+G+拖框头整组挪+解散节点不动）', html.includes('id="batchGroup"') && html.includes('打组分区 Ctrl+G') && html.includes('renderGroups') && html.includes('拖这里整组挪') && html.includes('解散分组：只去掉边框，节点一个不动') && html.includes('toggleGroupSelected'));
     check('多选条分组摆放（标记状态/复用/整理画布）', html.includes('batchGroupLabel') && html.includes('>标记状态<') && html.includes('>复用<') && html.includes('>整理画布<'));
     check('工具菜单可搜可滚（限高滚动+搜功能过滤+空分组藏起+导出备份拆组）', html.includes('id="toolsSearch"') && html.includes('filterToolsMenu') && html.includes('max-height:calc(100dvh - 76px)') && html.includes('overflow-y:auto') && html.includes('搜功能，如：备份') && html.includes('>导出与字幕<') && html.includes('备份与接入') && html.includes('toolsEmpty'));
+    check('工具菜单最近用过置顶（本机记5个+点置顶等同原按钮+搜功能时藏起）', html.includes('id="toolsRecent"') && html.includes('mn_recent_tools') && html.includes('renderRecentTools') && html.includes('dataset.recentTool') && html.includes('最近用过'));
     const grpA = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '组图A', meta: { groupId: 'grp-test-1', groupLabel: 'S01 测试场' } }) });
     const grpB = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '组图B', meta: { groupId: 'grp-test-1', groupLabel: 'S01 测试场' } }) });
     check('分组标记存入并清洗（groupId/groupLabel 保留）', grpA.data.meta.groupId === 'grp-test-1' && grpB.data.meta.groupLabel === 'S01 测试场', JSON.stringify(grpA.data.meta));

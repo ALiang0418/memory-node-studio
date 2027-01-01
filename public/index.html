@@ -592,6 +592,7 @@
       <div id="toolsMenu">
         <input id="toolsSearch" type="search" placeholder="搜功能，如：备份 / 宫格 / 批注" title="输入关键词只留相关功能，清空恢复全部；菜单可上下滚动" aria-label="搜工具功能">
         <div id="toolsEmpty">没找到这个功能，换个词试试（如备份、字幕、素材）</div>
+        <div id="toolsRecent" title="最近用过的功能置顶，少翻菜单（只记本机）"></div>
         <div class="menuGroup">创作查看</div>
         <button id="subjectBtn" title="只看资产角色卡，点资产看它被哪些镜头引用">主体库</button>
         <button id="libraryBtn" title="跨画布素材库：存好的角色/场景/提示词放到当前画布复用（快捷键 L）">素材库 L</button>
@@ -3562,6 +3563,7 @@ function filterToolsMenu() {
   const q = $('toolsSearch').value.trim().toLowerCase();
   const menu = $('toolsMenu'); let visible = 0;
   for (const el of menu.children) {
+    if (el.id === 'toolsRecent') { el.classList.toggle('menuHide', !!q || !el.children.length); continue; }
     if (el.id === 'toolsSearch' || el.id === 'toolsEmpty' || el.classList.contains('menuGroup')) continue;
     const hay = ((el.textContent || '') + ' ' + (el.title || '') + ' ' + [...el.querySelectorAll('button,option')].map(x => x.textContent + ' ' + (x.title || '')).join(' ')).toLowerCase();
     const show = !q || hay.includes(q);
@@ -3578,8 +3580,31 @@ function filterToolsMenu() {
 }
 $('toolsSearch').addEventListener('input', filterToolsMenu);
 $('toolsSearch').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { const first = [...$('toolsMenu').querySelectorAll('button')].find(b => !b.closest('.menuHide')); if (first) first.click(); } });
-$('toolsBtn').onclick = (e) => { e.stopPropagation(); const m = $('toolsMenu'); const willOpen = !m.classList.contains('open'); if (willOpen) { openPanelOnly('toolsMenu'); $('toolsSearch').value = ''; filterToolsMenu(); m.scrollTop = 0; } m.classList.toggle('open', willOpen); if (willOpen && innerWidth > 860) setTimeout(() => $('toolsSearch').focus(), 30); };
-$('toolsMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('toolsMenu').classList.remove('open'); });
+/* 最近用过置顶（学 LibTV 高频工具收边缘、TapNow 常用入口常驻）：只记本机最近 5 个工具，
+   点置顶项等同点原按钮，功能入口一个不少、只是把常用的挪到手边，搜功能时置顶区藏起不干扰 */
+function recentToolIds() { try { const a = JSON.parse(localStorage.getItem('mn_recent_tools') || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; } catch { return []; } }
+function renderRecentTools() {
+  const box = $('toolsRecent'); box.innerHTML = '';
+  const ids = recentToolIds().filter(id => { const b = $(id); return b && $('toolsMenu').contains(b) && b.tagName === 'BUTTON'; }).slice(0, 5);
+  if (!ids.length) return;
+  const label = document.createElement('div'); label.className = 'menuGroup'; label.textContent = '最近用过'; box.appendChild(label);
+  for (const id of ids) {
+    const src = $(id); const b = document.createElement('button');
+    b.dataset.recentTool = id; b.textContent = src.textContent.trim(); b.title = src.title || '';
+    box.appendChild(b);
+  }
+}
+function rememberTool(id) {
+  if (!id) return;
+  try { localStorage.setItem('mn_recent_tools', JSON.stringify([id, ...recentToolIds().filter(x => x !== id)].slice(0, 5))); } catch {}
+}
+$('toolsBtn').onclick = (e) => { e.stopPropagation(); const m = $('toolsMenu'); const willOpen = !m.classList.contains('open'); if (willOpen) { openPanelOnly('toolsMenu'); $('toolsSearch').value = ''; renderRecentTools(); filterToolsMenu(); m.scrollTop = 0; } m.classList.toggle('open', willOpen); if (willOpen && innerWidth > 860) setTimeout(() => $('toolsSearch').focus(), 30); };
+$('toolsMenu').addEventListener('click', (e) => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  $('toolsMenu').classList.remove('open');
+  if (btn.dataset.recentTool) { const src = $(btn.dataset.recentTool); rememberTool(btn.dataset.recentTool); if (src) src.click(); return; }
+  if (btn.id) rememberTool(btn.id);
+});
 document.addEventListener('click', (e) => { if (!e.target.closest('.toolsWrap')) $('toolsMenu').classList.remove('open'); });
 $('filterToggle').onclick = (e) => { e.stopPropagation(); const f = $('filterBar'); const willOpen = !f.classList.contains('open'); if (willOpen) openPanelOnly('filterBar'); f.classList.toggle('open', willOpen); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('toolsMenu').classList.remove('open'); $('filterBar').classList.remove('open'); $('pinList').classList.remove('open'); } });

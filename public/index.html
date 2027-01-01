@@ -600,6 +600,7 @@
   <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
   <button id="batchStack" title="把选中的一批同类节点收拢成一堆、只占一个位置（学 TapNow Stack）；点堆上的黄徽章展开/收起，也可以把节点拖到堆上松手加入、拖一堆到另一堆上合并，只改排布不改内容和连线，展开后都在原位">收拢成堆</button>
+  <button id="batchLayout" title="只整理选中的节点：按连线上下游深度（没连线按流水线类型）从左到右分列、同列按镜号/原位置从上到下排，锚点留在所选区域左上角（学 LibTV 自动对齐/优化工作流布局）；只改位置不改内容连线状态，Ctrl+Z 可撤">整理所选布局</button>
   <button id="batchCopy" title="复制选中的一组节点（含内部连线），切到别的画布按 Ctrl+V 整链粘贴成草稿（学 TapNow Ctrl+C/Ctrl+V 复制粘贴节点）">复制所选 Ctrl+C</button>
   <button id="batchClear">取消多选</button>
   <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；Ctrl+C 复制整链、切画布 Ctrl+V 粘贴；已锁/已点头不批量，逐个点头</span></div>
@@ -1531,6 +1532,7 @@ function renderBatchBar() {
     const sameStack = sel.length >= 2 && sel.every(n => n.meta && n.meta.stackId && n.meta.stackId === sel[0].meta.stackId);
     stk.disabled = sel.length < 2; stk.textContent = sameStack ? '散开所选（出堆）' : '收拢成堆'; stk.dataset.mode = sameStack ? 'unstack' : 'stack'; }
   const dl = $('batchDownload'); if (dl) { const c = downloadableSelected().length; dl.disabled = !c; dl.textContent = c ? '批量下载源文件（' + c + '）' : '批量下载源文件'; }
+  const lay = $('batchLayout'); if (lay) lay.disabled = multiIds.size < 2;
 }
 function openCompare() {
   const list = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
@@ -1992,6 +1994,57 @@ $('batchStack').onclick = async () => {
   const sid = 'stk-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
   await batchApply(() => ({ meta:{ stackId: sid, stackLabel: label.trim().slice(0, 60) } }), '已收拢成堆（点黄徽章展开）');
   expandedStacks.delete(sid); multiIds.clear();
+  try { canvas = await api('/api/canvas'); } catch {} render();
+};
+/* 整理所选布局（学 LibTV 自动对齐/优化工作流布局：上游左、下游右拉直连线，自有实现）：
+   只挪多选的节点，未选中的一概不动；有内部连线的按上下游深度分列，
+   没连进这组的按流水线类型序分列；同列按镜号（有则）/原位置排。
+   锚点=所选区域左上角，不把整组搬到别处；只改 x/y，内容/连线/状态/花费不动，Ctrl+Z 可撤。 */
+function planAutoLayout(sel, edges, heights) {
+  const TYPE_RANK = { idea:0, script:1, asset:2, storyboard:3, prompt:4, image:5, video:6, audio:7, note:8 };
+  const ids = new Set(sel.map(n => n.id));
+  const inner = (edges || []).filter(e => ids.has(e.from) && ids.has(e.to) && e.from !== e.to);
+  const linked = new Set(); inner.forEach(e => { linked.add(e.from); linked.add(e.to); });
+  const parents = {}; sel.forEach(n => { parents[n.id] = []; });
+  inner.forEach(e => parents[e.to].push(e.from));
+  const depthMemo = {};
+  const depthOf = (id, seen) => {
+    if (depthMemo[id] !== undefined) return depthMemo[id];
+    if (seen.has(id)) return 0; // 连线成环时断开，防死循环
+    seen.add(id);
+    const ps = parents[id] || [];
+    const d = ps.length ? Math.max(...ps.map(p => depthOf(p, seen))) + 1 : 0;
+    seen.delete(id); depthMemo[id] = d; return d;
+  };
+  const shotNo = (n) => { const m = String(n.title || '').match(/镜\s*0*(\d+)/) || String(n.content || '').match(/镜号[:：]?\s*0*(\d+)/); return m ? Number(m[1]) : null; };
+  const colOf = (n) => linked.has(n.id) ? depthOf(n.id, new Set()) : (TYPE_RANK[n.type] ?? 8);
+  const cols = new Map();
+  for (const n of sel) { const c = colOf(n); if (!cols.has(c)) cols.set(c, []); cols.get(c).push(n); }
+  const anchorX = Math.min(...sel.map(n => n.x)), anchorY = Math.min(...sel.map(n => n.y));
+  const pos = {};
+  [...cols.keys()].sort((a, b) => a - b).forEach((c, ci) => {
+    const list = cols.get(c).sort((a, b) => {
+      const sa = shotNo(a), sb = shotNo(b);
+      if (sa !== null && sb !== null && sa !== sb) return sa - sb;
+      return (a.y - b.y) || (a.x - b.x) || String(a.title).localeCompare(String(b.title));
+    });
+    let y = anchorY;
+    for (const n of list) {
+      pos[n.id] = { x: Math.round(anchorX + ci * 300), y: Math.round(y) };
+      y += ((heights && heights[n.id]) || 150) + 36;
+    }
+  });
+  return pos;
+}
+$('batchLayout').onclick = async () => {
+  const sel = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+  if (sel.length < 2) { toast('先 Shift 多选至少两个节点，再整理所选布局', true); return; }
+  if (sel.some(n => n.meta && n.meta.stackId)) { toast('所选里有收拢成堆的节点，先展开并散开出堆再整理，免得把堆里原位打乱', true); return; }
+  if (!confirm('把选中的 ' + sel.length + ' 个节点按上下游/流水线类型重新排成列？\n只改这 ' + sel.length + ' 个的位置（留在原区域左上角），未选中的不动，内容/连线/状态不动；排错了 Ctrl+Z 撤回。')) return;
+  const heights = {};
+  sel.forEach(n => { const el = document.querySelector('.node[data-id="' + n.id + '"]'); if (el) heights[n.id] = el.offsetHeight; });
+  const pos = planAutoLayout(sel, canvas.edges, heights);
+  await batchApply((n) => pos[n.id], '已整理所选布局（Ctrl+Z 可撤）');
   try { canvas = await api('/api/canvas'); } catch {} render();
 };
 $('pasteBtn').onclick = pasteNodes;

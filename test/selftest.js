@@ -454,6 +454,10 @@ async function main() {
     check('页面含拖节点到堆上加入/两堆合并（高亮目标堆+松手才加入）', html.includes('stackDropTargetAt') && html.includes('stackDropTarget') && html.includes('拖到堆上松手加入') && html.includes('两堆合并'));
     check('页面含展开后拖远出堆/剩一个自动散堆', html.includes('stackDragOut') && html.includes('stackDragOut') && html.includes('拖远可出堆') && html.includes('剩一个自动散堆'));
 
+    console.log('[整理所选布局]');
+    check('页面含整理所选布局（批量入口+只改位置+堆内不碰+可撤）', html.includes('id="batchLayout"') && html.includes('整理所选布局') && html.includes('planAutoLayout') && html.includes('只改这') && html.includes('先展开并散开出堆再整理') && html.includes('Ctrl+Z 可撤'));
+    check('布局按连线深度分列、同列按镜号、锚点留原区域', html.includes('depthOf') && html.includes('TYPE_RANK') && html.includes('anchorX') && html.includes('shotNo') && html.includes('连线成环时断开'));
+
     console.log('[MCP HTTP + MCP Apps]');
     const mcp = async (body, headers = auth) => (await req('/mcp', { method: 'POST', headers, body: JSON.stringify(body) })).data;
     const init = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });

@@ -60,6 +60,8 @@ function cleanMeta(meta) {
     commentDone: m.commentDone === true, // 批注已改好（TapNow 无已解决状态，咱们补上，改完闭环）
     stackId: m.stackId ? String(m.stackId).replace(/[^\w-]/g, '').slice(0, 80) : '', // 收拢成堆（学 TapNow Stack：一批同类节点收成一堆占一个位置，只改排布不改内容/连线）
     stackLabel: m.stackLabel ? String(m.stackLabel).trim().slice(0, 60) : '',
+    groupId: m.groupId ? String(m.groupId).replace(/[^\w-]/g, '').slice(0, 80) : '', // 分组边框（学 LibTV 框选打组：一场戏框起来分区摆放，拖框头整组挪，只改排布不改内容/连线/状态）
+    groupLabel: m.groupLabel ? String(m.groupLabel).trim().slice(0, 60) : '',
     // 批注回复串（学 TapNow 点开批注看整串回复、只能改删自己的）：讨论跟批注走，不散到聊天栏
     commentReplies: (Array.isArray(m.commentReplies) ? m.commentReplies : []).slice(-50).map(r => ({
       id: String((r && r.id) || '').slice(0, 80),
@@ -112,7 +114,7 @@ function elementCitation(el) {
 function cleanElement(el, actor) {
   const refsIn = Array.isArray(el && el.refs) ? el.refs.slice(0, 30) : [];
   const refs = refsIn.map(r => {
-    const meta = cleanMeta(r && r.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; meta.stackId = ''; meta.stackLabel = ''; // 复用/恢复副本不带批注指向与堆标记，防串到别的节点
+    const meta = cleanMeta(r && r.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; meta.stackId = ''; meta.stackLabel = ''; meta.groupId = ''; meta.groupLabel = ''; // 复用/恢复副本不带批注指向与堆标记，防串到别的节点
     return { id: String((r && r.id) || uid()).slice(0, 80), type: NODE_TYPES.includes(r && r.type) ? r.type : 'image',
       title: String((r && r.title) || '未命名参考').slice(0, 120), content: String((r && r.content) || '').slice(0, 20000),
       url: r && r.url ? String(r.url).slice(0, 2000) : '', meta,
@@ -151,7 +153,7 @@ function cleanTemplate(t, actor) {
   const keys = new Set();
   const nodes = nodesIn.map((n, i) => {
     const key = String((n && n.key) || ('k' + i)).slice(0, 80); keys.add(key);
-    const meta = cleanMeta(n && n.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; meta.stackId = ''; meta.stackLabel = ''; // 复用/恢复副本不带批注指向与堆标记，防串到别的节点
+    const meta = cleanMeta(n && n.meta); meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; meta.stackId = ''; meta.stackLabel = ''; meta.groupId = ''; meta.groupLabel = ''; // 复用/恢复副本不带批注指向与堆标记，防串到别的节点
     return { key, type: NODE_TYPES.includes(n && n.type) ? n.type : 'note',
       title: String((n && n.title) || '未命名节点').slice(0, 120), content: String((n && n.content) || '').slice(0, 20000),
       url: n && n.url ? String(n.url).slice(0, 2000) : '', meta,
@@ -169,7 +171,7 @@ function cleanTemplate(t, actor) {
 }
 function cleanLibraryItem(it, actor) {
   const meta = cleanMeta(it && it.meta);
-  meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; meta.stackId = ''; meta.stackLabel = ''; // 复用/恢复副本不带批注指向与堆标记，防串到别的节点 // 复用副本不带实际花费/防删锁/时间线序
+  meta.actualCost = null; meta.protect = false; meta.tlOrder = null; meta.failReason = ''; meta.commentFor = ''; meta.commentDone = false; meta.commentReplies = []; meta.stackId = ''; meta.stackLabel = ''; meta.groupId = ''; meta.groupLabel = ''; // 复用/恢复副本不带批注指向与堆标记，防串到别的节点 // 复用副本不带实际花费/防删锁/时间线序
   return {
     id: String((it && it.id) || uid()), type: NODE_TYPES.includes(it && it.type) ? it.type : 'note',
     title: String((it && it.title) || '未命名素材').slice(0, 120), content: String((it && it.content) || '').slice(0, 20000),
@@ -443,7 +445,7 @@ function applyLibrary(actor, itemId, input) {
   const it = db.library.find(x => x.id === itemId);
   if (!it) throw httpError(404, '素材不存在（可能已被移出素材库）');
   const node = addNode(actor, { type: it.type, title: it.title, content: it.content, url: it.url,
-    status: 'draft', meta: { ...it.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [], stackId: '', stackLabel: '' },
+    status: 'draft', meta: { ...it.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [], stackId: '', stackLabel: '', groupId: '', groupLabel: '' },
     x: input && input.x, y: input && input.y, canvasId: input && input.canvasId });
   audit(actor, 'apply_library', `${it.title} -> ${node.canvasId}`); saveDb(); broadcastCanvas();
   return node;
@@ -486,7 +488,7 @@ function applyTemplate(actor, templateId, input) {
   const idMap = new Map(); const created = [];
   for (const n of tpl.nodes) {
     const node = addNode(actor, { type: n.type, title: n.title, content: n.content, url: n.url, status: 'draft',
-      meta: { ...n.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [], stackId: '', stackLabel: '' },
+      meta: { ...n.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [], stackId: '', stackLabel: '', groupId: '', groupLabel: '' },
       x: baseX + (n.dx || 0), y: baseY + (n.dy || 0), canvasId: input && input.canvasId });
     idMap.set(n.key, node.id); created.push(node);
   }
@@ -535,7 +537,7 @@ function applyElement(actor, elementId, input) {
   const created = [summary]; const createdEdges = [];
   el.refs.forEach((r, i) => {
     const node = addNode(actor, { type: r.type, title: r.title, content: r.content, url: r.url, status: 'draft',
-      meta: { ...r.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [], stackId: '', stackLabel: '' },
+      meta: { ...r.meta, actualCost: null, protect: false, tlOrder: null, failReason: '', commentFor: '', commentDone: false, commentReplies: [], stackId: '', stackLabel: '', groupId: '', groupLabel: '' },
       x: baseX + (i % 4) * 240, y: baseY + 220 + Math.floor(i / 4) * 210, canvasId: summary.canvasId });
     created.push(node);
     createdEdges.push(connectNodes(actor, summary.id, node.id, r.role));

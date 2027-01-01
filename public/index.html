@@ -310,6 +310,17 @@
     gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; max-width:calc(100vw - 24px);
     background:#121838f2; border:1px solid #6ab8ff88; border-radius:12px; padding:8px 10px; font-size:12px; }
   #batchBar b { color:#6ab8ff; }
+  /* 多选条分组摆放：标记状态 / 复用 / 整理画布，一眼找到，不再一排按钮乱堆 */
+  .batchGroupLabel { color:#7f8cd6; font-size:11px; font-weight:650; border-left:1px solid rgba(157,180,255,.25); padding-left:10px; margin-left:2px; }
+  /* 分组边框（学 LibTV 框选打组：一场戏框起来分区，拖框头整组挪；只改排布不改内容/连线/状态，与收拢成堆分工：堆是收起占一个位置，组是摊开分区） */
+  #groups { position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
+  .groupFrame { position:absolute; border:1.5px dashed; border-radius:20px; pointer-events:none; }
+  .groupHead { position:absolute; left:12px; top:8px; display:flex; gap:8px; align-items:center; pointer-events:auto;
+    cursor:grab; user-select:none; -webkit-user-select:none; touch-action:none;
+    font-size:13px; font-weight:650; padding:4px 10px; border-radius:99px; background:rgba(10,14,38,.78); }
+  .groupHead:active { cursor:grabbing; }
+  .groupHead .gHint { font-size:11px; font-weight:400; color:#93a0d8; }
+  .groupHead button { min-height:24px; padding:2px 10px; font-size:11px; border-radius:99px; }
   #compareBox, #checkBox { position:fixed; inset:0; z-index:60; display:none; align-items:center; justify-content:center; background:rgba(5,8,25,.82); padding:14px; }
   #compareBox.open, #checkBox.open { display:flex; }
   #compareCard, #checkCard { width:min(980px,96vw); max-height:92vh; overflow-y:auto; background:#121a3d; border:1px solid #33448f; border-radius:16px; padding:16px; }
@@ -590,20 +601,24 @@
   </div>
 </div>
 <div id="batchBar"><b id="batchCount"></b>
+  <span class="batchGroupLabel">标记状态</span>
   <select id="batchPin"><option value="">无标记</option><option value="red">红·待办急</option><option value="yellow">黄·待审</option><option value="green">绿·可用</option><option value="blue">蓝·参考</option></select>
   <button id="batchPinBtn" title="给选中的节点一起打颜色标记">批量打标记</button>
   <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
+  <span class="batchGroupLabel">复用</span>
+  <button id="batchCopy" title="复制选中的一组节点（含内部连线），切到别的画布按 Ctrl+V 整链粘贴成草稿（学 TapNow Ctrl+C/Ctrl+V 复制粘贴节点）">复制所选 Ctrl+C</button>
   <button id="batchLibrary" title="把选中的节点一起存入跨画布素材库（快照，原节点不动）">存入素材库</button>
   <button id="batchElement" title="把选中的同一主体多张参考（定脸/三视图/服装/场景）打包成主体参考包，生成时整包 @引用（学 TapNow Elements、LibTV 身份与服装拆分）">存为主体参考包</button>
   <button id="batchTemplate" title="把选中的一组节点连同内部连线存成整组模板，别的画布一键整组应用（学 TapNow Templates）">存为整组模板</button>
-  <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
   <button id="batchCompare" title="正好选中两个节点时并排对比两版（图/状态/版本号/内容），选定稿版别混用旧版">对比所选两版</button>
+  <button id="batchDownload" title="把选中的图片/视频/音频源文件逐个下载到电脑做本地备份（学 TapNow 多选批量下载、LibTV 资产卡下载）；只下本站自托管文件，外链跳过防跳走画布">批量下载源文件</button>
+  <span class="batchGroupLabel">整理画布</span>
+  <button id="batchGroup" title="把选中的一场戏节点框起来分区摆放、框头写场名，拖框头整组一起挪（学 LibTV 框选打组 Ctrl+G）；只改排布不改内容/连线/状态，解散分组节点不动">打组分区 Ctrl+G</button>
   <button id="batchStack" title="把选中的一批同类节点收拢成一堆、只占一个位置（学 TapNow Stack）；点堆上的黄徽章展开/收起，也可以把节点拖到堆上松手加入、拖一堆到另一堆上合并，只改排布不改内容和连线，展开后都在原位">收拢成堆</button>
   <button id="batchLayout" title="只整理选中的节点：按连线上下游深度（没连线按流水线类型）从左到右分列、同列按镜号/原位置从上到下排，锚点留在所选区域左上角（学 LibTV 自动对齐/优化工作流布局）；只改位置不改内容连线状态，Ctrl+Z 可撤">整理所选布局</button>
-  <button id="batchCopy" title="复制选中的一组节点（含内部连线），切到别的画布按 Ctrl+V 整链粘贴成草稿（学 TapNow Ctrl+C/Ctrl+V 复制粘贴节点）">复制所选 Ctrl+C</button>
   <button id="batchClear">取消多选</button>
-  <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；Ctrl+C 复制整链、切画布 Ctrl+V 粘贴；已锁/已点头不批量，逐个点头</span></div>
+  <span style="color:#93a0d8">Shift+点多选、Shift+拖空白框选，拖已选节点整组一起挪；已锁/已点头不批量，逐个点头</span></div>
 <div id="boxSel"></div>
 <div id="minimap" title="小地图：点哪里跳到哪里，黄框是当前视野"><span class="mmTitle">小地图</span></div>
 <div id="quickAdd"><div class="qaTitle">在这里放一个节点（Esc 取消）</div></div>
@@ -619,7 +634,7 @@
 <div id="spotlightPill"><span id="spotlightText"></span><button id="spotlightAccept">跟随他看</button><button id="spotlightDecline">不用</button></div>
 <div id="toast"></div>
 <div id="loading">正在进入空间…</div>
-<div id="canvasWrap"><div id="world"><svg id="edges"></svg><div id="nodes"></div><svg id="edgeLabels"></svg></div></div>
+<div id="canvasWrap"><div id="world"><div id="groups"></div><svg id="edges"></svg><div id="nodes"></div><svg id="edgeLabels"></svg></div></div>
 
 <div id="lightbox">
   <button id="lbClose" class="panelClose" title="关闭（Esc）" aria-label="关闭">✕</button>
@@ -1086,6 +1101,83 @@ function stackDragOut(node, origX, origY) {
   if (Math.hypot((node.x + 110) - (rep.x + 110), (node.y + 40) - (rep.y + 40)) < 460) return null; // 还在堆附近
   return { sid, label: (node.meta && node.meta.stackLabel) || '一堆', members };
 }
+/* 分组边框（学 LibTV 框选打组 Ctrl+G：一场戏的节点框起来分区摆放、框头写场名，拖框头整组挪；
+   与收拢成堆分工：堆是收起占一个位置，组是摊开看得见的分区；只改排布不改内容/连线/状态，
+   空间排布不代替连线引用，解散分组节点一个不动，Ctrl+Z 可撤） */
+const GROUP_COLORS = ['#6ab8ff', '#ffd479', '#5ee0a0', '#ff9dd2'];
+function groupGroups() {
+  const g = new Map();
+  for (const n of canvas.nodes) { const gid = n.meta && n.meta.groupId; if (!gid) continue;
+    if (!g.has(gid)) g.set(gid, []); g.get(gid).push(n); }
+  return g;
+}
+let groupDragging = null;
+function renderGroups() {
+  const el = $('groups'); if (!el) return;
+  const hidden = stackHiddenIds();
+  const frames = [];
+  for (const [gid, list] of groupGroups()) {
+    if (list.length < 2) continue; // 只剩一个自动不画框（标记还在，选中它点解散可清）
+    const vis = list.filter(n => !hidden.has(n.id));
+    if (!vis.length) continue;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const n of vis) {
+      const nodeEl = document.querySelector('.node[data-id="' + n.id + '"]');
+      const w = nodeEl ? nodeEl.offsetWidth : 220, h = nodeEl ? nodeEl.offsetHeight : 160;
+      x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + w); y2 = Math.max(y2, n.y + h);
+    }
+    const label = (list[0].meta && list[0].meta.groupLabel) || '这一组';
+    let hash = 0; for (const c of gid) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+    const color = GROUP_COLORS[hash % GROUP_COLORS.length];
+    frames.push({ gid, label, count: list.length, color, left: x1 - 28, top: y1 - 52, width: (x2 - x1) + 56, height: (y2 - y1) + 80 });
+  }
+  el.innerHTML = frames.map(f => `<div class="groupFrame" data-group="${esc(f.gid)}" style="left:${f.left}px;top:${f.top}px;width:${f.width}px;height:${f.height}px;border-color:${f.color}99;background:${f.color}0d">
+    <div class="groupHead" data-group-head="${esc(f.gid)}" style="color:${f.color}" title="拖框头整组一起挪；双击改组名；只改排布不改内容/连线/状态">▦ ${esc(f.label)} · ${f.count} 个<span class="gHint">拖这里整组挪 · 双击改名</span><button data-group-ungroup="${esc(f.gid)}" title="解散分组：只去掉边框，节点一个不动">解散</button></div>
+  </div>`).join('');
+  el.querySelectorAll('[data-group-head]').forEach(head => {
+    head.addEventListener('pointerdown', (ev) => {
+      if (ev.target.closest('[data-group-ungroup]')) return;
+      ev.stopPropagation();
+      const gid = head.dataset.groupHead;
+      const members = groupGroups().get(gid) || [];
+      const frame = head.closest('.groupFrame');
+      groupDragging = { gid, sx: (ev.clientX - pan.x) / zoom, sy: (ev.clientY - pan.y) / zoom, moved: false,
+        members: members.map(n => ({ id: n.id, origX: n.x, origY: n.y })),
+        frame, frameLeft: frame ? parseFloat(frame.style.left) : 0, frameTop: frame ? parseFloat(frame.style.top) : 0 };
+    });
+    head.addEventListener('dblclick', async (ev) => {
+      ev.stopPropagation();
+      const gid = head.dataset.groupHead;
+      const members = groupGroups().get(gid) || [];
+      if (!members.length) return;
+      const cur = (members[0].meta && members[0].meta.groupLabel) || '';
+      const label = prompt('给这一组改个名（如：S01 月球开场）：', cur);
+      if (label === null || !label.trim() || label.trim() === cur) return;
+      let ok = 0;
+      for (const n of members) {
+        try { const r = await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ meta: { groupLabel: label.trim().slice(0, 60) }, version: n.version }) }); if (r && r.version) n.version = r.version; ok++; }
+        catch (e) { toast('「' + n.title + '」改组名失败：' + e.message, true); }
+      }
+      if (ok) { toast('组名改好了（Ctrl+Z 可撤）'); try { canvas = await api('/api/canvas'); } catch {} render(); }
+    });
+  });
+  el.querySelectorAll('[data-group-ungroup]').forEach(btn => {
+    btn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    btn.onclick = async (ev) => {
+      ev.stopPropagation();
+      const gid = btn.dataset.groupUngroup;
+      const members = groupGroups().get(gid) || [];
+      const label = (members[0] && members[0].meta && members[0].meta.groupLabel) || '这一组';
+      if (!confirm('解散「' + label + '」分组？只去掉边框，' + members.length + ' 个节点一个不动，内容/连线/状态都不变。')) return;
+      let ok = 0;
+      for (const n of members) {
+        try { const r = await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ meta: { groupId: '', groupLabel: '' }, version: n.version }) }); if (r && r.version) n.version = r.version; ok++; }
+        catch (e) { toast('「' + n.title + '」解散失败：' + e.message, true); }
+      }
+      if (ok) { toast('已解散「' + label + '」分组，节点都在原位（Ctrl+Z 可撤）'); try { canvas = await api('/api/canvas'); } catch {} render(); }
+    };
+  });
+}
 function renderEdges() {
   const byId = Object.fromEntries(canvas.nodes.map(n => [n.id, n]));
   const stackHidden = stackHiddenIds();
@@ -1397,7 +1489,7 @@ function nodeMatches(n) {
   if (pinFilter && pinFilter !== 'none' && (!n.meta || n.meta.pin !== pinFilter)) return false;
   if (!searchQuery) return true;
   const q = searchQuery.toLowerCase();
-  return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || '', (n.meta && n.meta.failReason) || '', (n.meta && n.meta.stackLabel) || ''].join(' ').toLowerCase().includes(q);
+  return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || '', (n.meta && n.meta.failReason) || '', (n.meta && n.meta.stackLabel) || '', (n.meta && n.meta.groupLabel) || ''].join(' ').toLowerCase().includes(q);
 }
 function render() {
   if (canvas.canvases) {
@@ -1444,6 +1536,7 @@ function render() {
       ${gateWarning(n) ? `<span class="warnDot" title="${esc(gateWarning(n))}"></span><div class="gate">${esc(gateWarning(n))}</div>` : ''}
       <div class="by">${esc(n.author)} · v${n.version}</div>
     </div>`).join('');
+  renderGroups();
   renderEdges();
   renderMinimap();
   renderBatchBar();
@@ -1533,6 +1626,9 @@ function renderBatchBar() {
     stk.disabled = sel.length < 2; stk.textContent = sameStack ? '散开所选（出堆）' : '收拢成堆'; stk.dataset.mode = sameStack ? 'unstack' : 'stack'; }
   const dl = $('batchDownload'); if (dl) { const c = downloadableSelected().length; dl.disabled = !c; dl.textContent = c ? '批量下载源文件（' + c + '）' : '批量下载源文件'; }
   const lay = $('batchLayout'); if (lay) lay.disabled = multiIds.size < 2;
+  const grp = $('batchGroup'); if (grp) { const sel = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+    const sameGroup = sel.length >= 2 && sel.every(n => n.meta && n.meta.groupId && n.meta.groupId === sel[0].meta.groupId);
+    grp.disabled = sel.length < 2; grp.textContent = sameGroup ? '解散分组' : '打组分区 Ctrl+G'; grp.dataset.mode = sameGroup ? 'ungroup' : 'group'; }
 }
 function openCompare() {
   const list = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
@@ -1764,7 +1860,18 @@ function openDetail() {
   $('dDownstream').textContent = '＋建下游（' + LABELS[NEXT_TYPE[n.type] || 'note'] + '）';
 }
 document.addEventListener('pointermove', (ev) => {
-  if (boxSelecting) {
+  if (groupDragging) {
+    const dx = (ev.clientX - pan.x) / zoom - groupDragging.sx, dy = (ev.clientY - pan.y) / zoom - groupDragging.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 2) groupDragging.moved = true;
+    for (const m of groupDragging.members) {
+      const n = canvas.nodes.find(x => x.id === m.id); if (!n) continue;
+      n.x = m.origX + dx; n.y = m.origY + dy;
+      const el = document.querySelector('.node[data-id="' + n.id + '"]');
+      if (el) { el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; }
+    }
+    if (groupDragging.frame) { groupDragging.frame.style.left = (groupDragging.frameLeft + dx) + 'px'; groupDragging.frame.style.top = (groupDragging.frameTop + dy) + 'px'; }
+    if (!groupDragging.raf) groupDragging.raf = requestAnimationFrame(() => { if (groupDragging) groupDragging.raf = null; renderEdges(); });
+  } else if (boxSelecting) {
     boxSelecting.cx = ev.clientX; boxSelecting.cy = ev.clientY;
     const r = $('boxSel');
     r.style.display = 'block';
@@ -1798,6 +1905,17 @@ document.addEventListener('pointermove', (ev) => {
   }
 });
 document.addEventListener('pointerup', async () => {
+  if (groupDragging) {
+    const gd = groupDragging; groupDragging = null;
+    if (gd.moved) {
+      for (const m of gd.members) {
+        const n = canvas.nodes.find(x => x.id === m.id); if (!n) continue;
+        try { const r = await api('/api/nodes/' + n.id, { method: 'PATCH', body: JSON.stringify({ x: n.x, y: n.y, version: n.version }) }); if (r && r.version) n.version = r.version; } catch (e) { /* 冲突时等实时推送刷新 */ }
+      }
+      toast('整组挪好了（Ctrl+Z 可撤）');
+    }
+    render();
+  }
   if (dragging && dragging.moved) {
     const drop = dragging.dropStack;
     document.querySelectorAll('.node.stackDropTarget').forEach(el => el.classList.remove('stackDropTarget'));
@@ -1996,6 +2114,24 @@ $('batchStack').onclick = async () => {
   expandedStacks.delete(sid); multiIds.clear();
   try { canvas = await api('/api/canvas'); } catch {} render();
 };
+/* 打组分区（学 LibTV 框选打组 Ctrl+G）：选中一场戏打组框起来，拖框头整组挪；
+   已在别的组的节点会被挪进新组（先确认，防把别的场拆散）；解散只去边框节点不动 */
+async function toggleGroupSelected() {
+  const sel = [...multiIds].map(id => canvas.nodes.find(n => n.id === id)).filter(Boolean);
+  if (sel.length < 2) { toast('先 Shift 多选至少两个节点（一场戏的素材），再打组分区', true); return; }
+  if ($('batchGroup').dataset.mode === 'ungroup') {
+    await batchApply(() => ({ meta:{ groupId:'', groupLabel:'' } }), '已解散分组，节点都在原位');
+    multiIds.clear(); try { canvas = await api('/api/canvas'); } catch {} render(); return;
+  }
+  const inOther = sel.filter(n => n.meta && n.meta.groupId);
+  if (inOther.length && !confirm('选中的有 ' + inOther.length + ' 个已在别的分组里，打组会把它们挪进新组（原组可能只剩一个自动不画框）。继续？')) return;
+  const label = prompt('给这一组起个名（如：S01 月球开场 / 开篇资产）：', sel[0].title.slice(0, 20));
+  if (label === null) return;
+  const gid = 'grp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  await batchApply(() => ({ meta:{ groupId: gid, groupLabel: label.trim().slice(0, 60) || '这一组' } }), '已打组分区（拖框头整组挪，双击框头改名）');
+  multiIds.clear(); try { canvas = await api('/api/canvas'); } catch {} render();
+}
+$('batchGroup').onclick = toggleGroupSelected;
 /* 整理所选布局（学 LibTV 自动对齐/优化工作流布局：上游左、下游右拉直连线，自有实现）：
    只挪多选的节点，未选中的一概不动；有内部连线的按上下游深度分列，
    没连进这组的按流水线类型序分列；同列按镜号（有则）/原位置排。
@@ -2569,6 +2705,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && (multiIds.size || selectedId) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !String(window.getSelection() || '')) { e.preventDefault(); copySelectedNodes(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); runHistory(e.shiftKey ? 'redo' : 'undo'); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); runHistory('redo'); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g' && multiIds.size >= 2 && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); toggleGroupSelected(); }
 });
 function mdCell(v) { return String(v ?? '').replace(/\|/g, '｜').replace(/\s*\n\s*/g, ' '); }
 /* 开工三步自查：学 LibTV 脚本节点 确认镜头→准备资产→合成提示词；只查不改，关键词粗查会误报，人工复核 */

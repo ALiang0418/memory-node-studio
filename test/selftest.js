@@ -454,6 +454,16 @@ async function main() {
     check('页面含拖节点到堆上加入/两堆合并（高亮目标堆+松手才加入）', html.includes('stackDropTargetAt') && html.includes('stackDropTarget') && html.includes('拖到堆上松手加入') && html.includes('两堆合并'));
     check('页面含展开后拖远出堆/剩一个自动散堆', html.includes('stackDragOut') && html.includes('stackDragOut') && html.includes('拖远可出堆') && html.includes('剩一个自动散堆'));
 
+    console.log('[分组边框]');
+    check('页面含打组分区（批量入口+Ctrl+G+拖框头整组挪+解散节点不动）', html.includes('id="batchGroup"') && html.includes('打组分区 Ctrl+G') && html.includes('renderGroups') && html.includes('拖这里整组挪') && html.includes('解散分组：只去掉边框，节点一个不动') && html.includes('toggleGroupSelected'));
+    check('多选条分组摆放（标记状态/复用/整理画布）', html.includes('batchGroupLabel') && html.includes('>标记状态<') && html.includes('>复用<') && html.includes('>整理画布<'));
+    const grpA = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '组图A', meta: { groupId: 'grp-test-1', groupLabel: 'S01 测试场' } }) });
+    const grpB = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '组图B', meta: { groupId: 'grp-test-1', groupLabel: 'S01 测试场' } }) });
+    check('分组标记存入并清洗（groupId/groupLabel 保留）', grpA.data.meta.groupId === 'grp-test-1' && grpB.data.meta.groupLabel === 'S01 测试场', JSON.stringify(grpA.data.meta));
+    const grpLib = await req('/api/library', { method: 'POST', headers: auth, body: JSON.stringify({ nodeId: grpA.data.id }) });
+    const grpLibItem = (await req('/api/library', { headers: auth })).data.library.find(i => i.id === grpLib.data.id);
+    check('存素材库副本不带分组标记（防串组）', !!grpLibItem && !grpLibItem.meta.groupId, JSON.stringify(grpLibItem && grpLibItem.meta));
+
     console.log('[整理所选布局]');
     check('页面含整理所选布局（批量入口+只改位置+堆内不碰+可撤）', html.includes('id="batchLayout"') && html.includes('整理所选布局') && html.includes('planAutoLayout') && html.includes('只改这') && html.includes('先展开并散开出堆再整理') && html.includes('Ctrl+Z 可撤'));
     check('布局按连线深度分列、同列按镜号、锚点留原区域', html.includes('depthOf') && html.includes('TYPE_RANK') && html.includes('anchorX') && html.includes('shotNo') && html.includes('连线成环时断开'));

@@ -44,14 +44,22 @@ function cleanNum(v, max) {
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.min(n, max);
 }
+const PIN_COLORS = ['red','yellow','green','blue'];
 function cleanMeta(meta) {
   const m = (meta && typeof meta === 'object' && !Array.isArray(meta)) ? meta : {};
+  // 多色 Pin（学 TapNow 一个节点可打多色、顶部按色分组定位）：pins 为全集，pin 保留首色兼容旧备份/旧调用；
+  // 旧调用只改 pin 时以 pin 为准重置（pin='' 清全部），新调用传 pins+pin 一致时保留多色。
+  let pins = [...new Set((Array.isArray(m.pins) ? m.pins : []).filter(c => PIN_COLORS.includes(c)))];
+  const pin1 = PIN_COLORS.includes(m.pin) ? m.pin : '';
+  if (m.pin !== undefined && pin1 && !pins.includes(pin1)) pins = [pin1];
+  if (m.pin !== undefined && !pin1 && m.pins === undefined) pins = [];
+  if (!pins.length && pin1) pins = [pin1];
   return {
     model: m.model ? String(m.model).slice(0, 80) : '',
     seconds: cleanNum(m.seconds, 3600),
     estCost: cleanNum(m.estCost, 100000),
     actualCost: cleanNum(m.actualCost, 100000),
-    pin: ['red','yellow','green','blue'].includes(m.pin) ? m.pin : '',
+    pin: pins[0] || '', pins,
     protect: m.protect === true,
     tlOrder: cleanNum(m.tlOrder, 100000),
     assetVersion: m.assetVersion ? String(m.assetVersion).trim().slice(0, 20) : '',

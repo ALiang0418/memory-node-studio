@@ -107,13 +107,20 @@ async function main() {
     check('Pin 颜色标记+锁定防误删写入 meta', pinned.status === 201 && pinned.data.meta.pin === 'red' && pinned.data.meta.protect === true && pinned.data.meta.assetVersion === 'v2');
     const badPin = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '坏标记', meta: { pin: 'pink;evil', protect: 'yes' } }) });
     check('非法 pin/protect 清洗', badPin.data.meta.pin === '' && badPin.data.meta.protect === false);
+    const multiPin = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'note', title: '多色标记', meta: { pins: ['yellow','blue','yellow','pink'] } }) });
+    check('多色 Pin 存全集去重清洗、pin 为首色兼容旧数据', multiPin.status === 201 && JSON.stringify(multiPin.data.meta.pins) === '["yellow","blue"]' && multiPin.data.meta.pin === 'yellow');
+    const multiPinPatch = await req('/api/nodes/' + multiPin.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ meta: { protect: true }, version: multiPin.data.version }) });
+    check('PATCH 改别的字段不丢多色 Pin', JSON.stringify(multiPinPatch.data.meta.pins) === '["yellow","blue"]');
+    const legacyPinPatch = await req('/api/nodes/' + multiPin.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ meta: { pin: 'red' }, version: multiPinPatch.data.version }) });
+    check('旧调用只改 pin 时以 pin 为准重置多色', JSON.stringify(legacyPinPatch.data.meta.pins) === '["red"]' && legacyPinPatch.data.meta.pin === 'red');
+    check('首页含多色 Pin 组条/名单定位/详情多选', html.includes('renderPinBar') && html.includes('openPinList') && html.includes('data-dpin') && html.includes('一个节点可打多色'));
     const delProtected = await req('/api/nodes/' + pinned.data.id, { method: 'DELETE', headers: auth });
     check('锁定节点删除被拒 403', delProtected.status === 403);
     const unprotect = await req('/api/nodes/' + pinned.data.id, { method: 'PATCH', headers: auth, body: JSON.stringify({ meta: { protect: false }, version: pinned.data.version }) });
     const delAfter = await req('/api/nodes/' + pinned.data.id, { method: 'DELETE', headers: auth });
     check('取消锁定后可删、pin 在 PATCH 合并保留', unprotect.data.meta.pin === 'red' && unprotect.data.meta.assetVersion === 'v2' && delAfter.status === 200);
     check('首页含 Pin/锁定防误删文案', html.includes('颜色标记 Pin') && html.includes('锁定防误删'));
-    check('首页含 Shift 多选批量标记/Pin筛选/F看全图', html.includes('batchBar') && html.includes('批量打标记') && html.includes('已锁/已点头不批量') && html.includes('id="pinFilter"') && html.includes('看全图 F'));
+    check('首页含 Shift 多选批量标记/Pin组条/F看全图', html.includes('batchBar') && html.includes('批量加标记') && html.includes('已锁/已点头不批量') && html.includes('id="pinBar"') && html.includes('看全图 F'));
     check('首页含 Shift 框选与整组拖动', html.includes('id="boxSel"') && html.includes('finishBoxSelect') && html.includes('整组一起挪') && html.includes('dragging.group'));
 
     console.log('[SSE 实时推送]');

@@ -536,6 +536,22 @@
     #chat.sheetFull::before, #timeline.sheetFull::before { width:64px; background:rgba(255,214,120,.75); }
     .sheetPullUp::before { background:rgba(255,214,120,.9) !important; }
   }
+
+  /* 多色 Pin 组条（学 TapNow 顶部 Pin 条按色分组、点组开列表定位）：住进现有筛选行，不新增顶栏按钮 */
+  #pinBar{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+  .pinChip{display:inline-flex;gap:5px;align-items:center;padding:4px 9px;border-radius:99px;font-size:12px;min-height:28px}
+  .pinChip .pinDot{margin:0}
+  .pinChip.on{outline:2px solid #ffd479;outline-offset:1px}
+  .pinChip.zero{opacity:.45}
+  #pinList{position:fixed;top:104px;left:50%;transform:translateX(-50%);z-index:40;width:min(420px,calc(100vw - 24px));max-height:min(52dvh,480px);overflow-y:auto;display:none;padding:14px}
+  #pinList.open{display:block}
+  #pinList .pinItem{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:9px 10px;border-radius:12px}
+  #pinList .pinItem .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dPins{display:flex;gap:6px;flex-wrap:wrap}
+  .dPinBtn{display:inline-flex;gap:6px;align-items:center;padding:7px 11px;border-radius:99px;min-height:36px;opacity:.55}
+  .dPinBtn .pinDot{margin:0}
+  .dPinBtn.on{opacity:1;outline:2px solid #ffd479;outline-offset:1px}
+  @media (max-width:860px){ #pinList{top:auto !important;left:8px !important;right:8px !important;width:auto !important;transform:none;bottom:calc(8px + env(safe-area-inset-bottom)) !important;max-height:56dvh !important} .pinChip{min-height:34px} }
 </style>
 </head>
 <body>
@@ -606,13 +622,14 @@
   <button id="filterToggle" title="按状态/颜色标记筛选">筛选</button>
   <div id="filterBar">
     <select id="statusFilter" title="按状态筛选"><option value="">全部状态</option><option value="draft">草稿</option><option value="review">待审</option><option value="locked">已锁</option><option value="approved">已点头</option><option value="done">完成</option><option value="failed">废片</option></select>
-    <select id="pinFilter" title="按颜色标记筛选"><option value="">全部标记</option><option value="red">红·待办急</option><option value="yellow">黄·待审</option><option value="green">绿·可用</option><option value="blue">蓝·参考</option><option value="none">无标记</option></select>
+    <span id="pinBar" title="颜色标记 Pin 组（学 TapNow：一个节点可打多色，点颜色组看名单、点名定位；再点一次取消筛选）"></span>
   </div>
 </div>
+<div id="pinList" class="panel" role="dialog" aria-label="颜色标记名单"></div>
 <div id="batchBar"><b id="batchCount"></b>
   <span class="batchGroupLabel">标记状态</span>
-  <select id="batchPin"><option value="">无标记</option><option value="red">红·待办急</option><option value="yellow">黄·待审</option><option value="green">绿·可用</option><option value="blue">蓝·参考</option></select>
-  <button id="batchPinBtn" title="给选中的节点一起打颜色标记">批量打标记</button>
+  <select id="batchPin"><option value="red">加红·待办急</option><option value="yellow">加黄·待审</option><option value="green">加绿·可用</option><option value="blue">加蓝·参考</option><option value="">清全部标记</option></select>
+  <button id="batchPinBtn" title="给选中的节点一起加一个颜色标记（一个节点可多色，不覆盖已有标记；选清全部标记则清掉）">批量加标记</button>
   <select id="batchStatus"><option value="review">待审</option><option value="draft">草稿</option><option value="failed">废片·待重跑</option></select>
   <button id="batchStatusBtn" title="批量改状态只许草稿/待审/废片；已锁/已点头必须逐个审、逐个点头">批量改状态</button>
   <span class="batchGroupLabel">复用</span>
@@ -742,8 +759,13 @@
     <div><label>预估（元）</label><input id="dEst" type="number" min="0" step="0.01" placeholder="元"></div>
     <div><label>实际（元）</label><input id="dActual" type="number" min="0" step="0.01" placeholder="元"></div>
   </div>
-  <label>颜色标记 Pin（学 TapNow：红=待办急、黄=待审、绿=可用、蓝=参考）</label>
-  <select id="dPin"><option value="">无标记</option><option value="red">红 · 待办急</option><option value="yellow">黄 · 待审</option><option value="green">绿 · 可用</option><option value="blue">蓝 · 参考</option></select>
+  <label>颜色标记 Pin（学 TapNow 一个节点可打多色：红=待办急、黄=待审、绿=可用、蓝=参考；点亮几个就带几个，保存生效）</label>
+  <div class="dPins" id="dPins">
+    <button type="button" class="dPinBtn" data-dpin="red"><span class="pinDot pin-red"></span>红·待办急</button>
+    <button type="button" class="dPinBtn" data-dpin="yellow"><span class="pinDot pin-yellow"></span>黄·待审</button>
+    <button type="button" class="dPinBtn" data-dpin="green"><span class="pinDot pin-green"></span>绿·可用</button>
+    <button type="button" class="dPinBtn" data-dpin="blue"><span class="pinDot pin-blue"></span>蓝·参考</button>
+  </div>
   <label style="display:flex;gap:6px;align-items:center;font-size:13px;color:#cdd6ff"><input type="checkbox" id="dProtect" style="width:auto"> 锁定防误删（锁了删不掉，先取消锁定才能删）</label>
   <div id="dRefs"></div>
   <div id="dCommentBox">
@@ -807,6 +829,12 @@ const STATUS_LABELS = { draft:'草稿', review:'待审', locked:'已锁', approv
 const STAGES = [ { type:'script', label:'剧本' }, { type:'asset', label:'资产' }, { type:'storyboard', label:'分镜' }, { type:'prompt', label:'提示词' }, { types:['image','video','audio'], label:'图片/视频/音频' } ];
 let stageFilter = null;
 let searchQuery = '', statusFilter = '', pinFilter = '';
+/* 多色 Pin（学 TapNow）：pins 全集、pin 首色兼容旧数据；旧节点只有 pin 也认 */
+const PIN_COLORS = ['red','yellow','green','blue'];
+const PIN_LABELS = { red:'红·待办急', yellow:'黄·待审', green:'绿·可用', blue:'蓝·参考' };
+function nodePins(n) { const m = (n && n.meta) || {}; const arr = Array.isArray(m.pins) ? m.pins.filter(c => PIN_COLORS.includes(c)) : []; return arr.length ? [...new Set(arr)] : (PIN_COLORS.includes(m.pin) ? [m.pin] : []); }
+function pinDotsHtml(n) { return nodePins(n).map(c => `<span class="pinDot pin-${c}" title="颜色标记 ${PIN_LABELS[c]}（一个节点可多色）"></span>`).join(''); }
+let detailPins = new Set();
 let multiIds = new Set();
 let highlightIds = null, highlightSubject = null;
 let selectedId = null, connectFrom = null, dragging = null, pan = { x: 0, y: 0 }, panning = null, zoom = 1;
@@ -1342,7 +1370,7 @@ function renderSubjects() {
     const used = shots.filter(x => down.has(x.id)).length;
     return `<div class="subjectCard ${highlightSubject === n.id ? 'on' : ''}" data-subject="${n.id}">
       ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : '<img alt="">'}
-      <div><div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
+      <div><div class="t">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${pinDotsHtml(n)}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
       <div class="d">被 ${used} 个分镜/视频引用 · 未引用镜头 ${shots.length - used} 个${n.meta && n.meta.assetVersion ? ' · <span class="verTag">定稿版 ' + esc(n.meta.assetVersion) + '</span>' : ' · 未编版本号'}<br>${subjectKit(n, assets)}</div></div></div>`;
   }).join('') : '<div class="sub">还没有资产节点，先建流水线或放资产图。</div>';
   $('subjectList').querySelectorAll('[data-subject]').forEach(el => {
@@ -1359,7 +1387,7 @@ function renderGrid() {
   $('shotGrid').innerHTML = cells.length ? cells.map(n => `
     <div class="shotCell">
       ${n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async" data-preview="${n.id}" title="放大预览">` : ''}
-      <div class="t" data-preview="${n.id}" title="放大预览">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
+      <div class="t" data-preview="${n.id}" title="放大预览">${esc(n.title)}<span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${pinDotsHtml(n)}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}</div>
       ${nodeStatus(n) === 'failed' ? `<div class="failReasonLine">废片原因：${esc((n.meta && n.meta.failReason) || '未填（点标废时补一句，重跑才有依据）')}</div>` : ''}
       <div class="row"><button data-preview="${n.id}">放大预览</button><button data-locate="${n.id}">定位</button>
       ${nodeStatus(n) === 'failed' ? `<button data-unfail="${n.id}">取消重跑</button>` : `<button data-fail="${n.id}">标废重跑</button>`}</div>
@@ -1431,7 +1459,7 @@ function bindCellButtons(root) {
 }
 
 /* 面板互斥：同一时间只开一个悬浮层，打开新的自动关旧的，不叠压 */
-const PANEL_IDS = ['toolsMenu','subjectPanel','libraryPanel','gridPanel','rerunPanel','commentPanel','srtPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
+const PANEL_IDS = ['pinList','toolsMenu','subjectPanel','libraryPanel','gridPanel','rerunPanel','commentPanel','srtPanel','presencePanel','detail','timeline','chat','createBar','tour','compareBox','checkBox','lightbox','quickAdd','filterBar'];
 function closeAllPanels(exceptId) {
   for (const id of PANEL_IDS) {
     if (id === exceptId) continue;
@@ -1494,8 +1522,8 @@ function metaLine(n) {
 }
 function nodeMatches(n) {
   if (statusFilter && nodeStatus(n) !== statusFilter) return false;
-  if (pinFilter === 'none' && n.meta && n.meta.pin) return false;
-  if (pinFilter && pinFilter !== 'none' && (!n.meta || n.meta.pin !== pinFilter)) return false;
+  if (pinFilter === 'none' && nodePins(n).length) return false;
+  if (pinFilter && pinFilter !== 'none' && !nodePins(n).includes(pinFilter)) return false;
   if (!searchQuery) return true;
   const q = searchQuery.toLowerCase();
   return [n.title, n.content, n.author, LABELS[n.type] || n.type, (n.meta && n.meta.model) || '', (n.meta && n.meta.failReason) || '', (n.meta && n.meta.stackLabel) || '', (n.meta && n.meta.groupLabel) || ''].join(' ').toLowerCase().includes(q);
@@ -1526,6 +1554,7 @@ function render() {
   $('commentsBtn').textContent = '批注未改 ' + canvas.nodes.filter(n => n.meta && n.meta.commentFor && !n.meta.commentDone).length;
   if ($('commentPanel').classList.contains('open')) renderCommentList();
   $('searchCount').textContent = (searchQuery || statusFilter || pinFilter) ? canvas.nodes.filter(nodeMatches).length + '/' + canvas.nodes.length : '';
+  renderPinBar();
   sizeWorld();
   const openComments = {};
   for (const c of canvas.nodes) if (c.meta && c.meta.commentFor && !c.meta.commentDone) openComments[c.meta.commentFor] = (openComments[c.meta.commentFor] || 0) + 1;
@@ -1534,8 +1563,8 @@ function render() {
   const stackInfo = {}; // id -> {sid,count,label,isRep,open}
   for (const [sid, list] of stacks) if (list.length >= 2) list.forEach((m, i) => stackInfo[m.id] = { sid, count: list.length, label: (list[0].meta && list[0].meta.stackLabel) || '', isRep: i === 0, open: expandedStacks.has(sid) });
   nodesEl.innerHTML = canvas.nodes.filter(n => !stackHidden.has(n.id)).map(n => `
-    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${n.meta && n.meta.pin ? 'pinned-' + n.meta.pin : ''} ${n.id === selectedId ? 'selected' : ''} ${multiIds.has(n.id) ? 'multi' : ''} ${stackInfo[n.id] && stackInfo[n.id].isRep && !stackInfo[n.id].open ? 'stacked' : ''} ${stackInfo[n.id] && stackInfo[n.id].open ? 'inStackOpen' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
-      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${n.meta && n.meta.pin ? `<span class="pinDot pin-${n.meta.pin}" title="颜色标记"></span>` : ''}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}${stackInfo[n.id] && stackInfo[n.id].isRep ? `<span class="stackMark" data-stack-toggle="${esc(stackInfo[n.id].sid)}" title="这一堆共 ${stackInfo[n.id].count} 个节点收在一起，只改排布不改内容和连线；点徽章${stackInfo[n.id].open ? '收起' : '展开看全部，展开后都在原位'}">🗂 ${esc(stackInfo[n.id].label || '一堆')} · ${stackInfo[n.id].count} 个 · ${stackInfo[n.id].open ? '点收起，展开后把成员拖远可出堆' : '点展开'}</span>` : ''}${openComments[n.id] ? `<span class="commentMark" title="这个节点旁有还没改好的审片批注，点开详情看">💬批注 ${openComments[n.id]} 未改</span>` : ''}
+    <div class="node ${n.type === 'image' && n.url ? 'has-img' : ''} ${nodePins(n)[0] ? 'pinned-' + nodePins(n)[0] : ''} ${n.id === selectedId ? 'selected' : ''} ${multiIds.has(n.id) ? 'multi' : ''} ${stackInfo[n.id] && stackInfo[n.id].isRep && !stackInfo[n.id].open ? 'stacked' : ''} ${stackInfo[n.id] && stackInfo[n.id].open ? 'inStackOpen' : ''} ${(stageFilter !== null && !stageTypes(STAGES[stageFilter]).includes(n.type)) || (highlightIds && !highlightIds.has(n.id)) || !nodeMatches(n) ? 'dim' : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">
+      <span class="tag">${LABELS[n.type] || n.type}</span><span class="badge badge-${nodeStatus(n)}">${STATUS_LABELS[nodeStatus(n)]}</span>${pinDotsHtml(n)}${n.meta && n.meta.protect ? '<span class="protectMark" title="已锁定防误删">🔒已锁防删</span>' : ''}${stackInfo[n.id] && stackInfo[n.id].isRep ? `<span class="stackMark" data-stack-toggle="${esc(stackInfo[n.id].sid)}" title="这一堆共 ${stackInfo[n.id].count} 个节点收在一起，只改排布不改内容和连线；点徽章${stackInfo[n.id].open ? '收起' : '展开看全部，展开后都在原位'}">🗂 ${esc(stackInfo[n.id].label || '一堆')} · ${stackInfo[n.id].count} 个 · ${stackInfo[n.id].open ? '点收起，展开后把成员拖远可出堆' : '点展开'}</span>` : ''}${openComments[n.id] ? `<span class="commentMark" title="这个节点旁有还没改好的审片批注，点开详情看">💬批注 ${openComments[n.id]} 未改</span>` : ''}
       <h3>${esc(n.title)}</h3>
       ${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" decoding="async">` : ''}
       ${n.type === 'video' && n.url ? `<video src="${esc(n.url)}" controls playsinline preload="none"></video>` : ''}
@@ -1853,7 +1882,7 @@ function openDetail() {
   $('dSeconds').value = Number.isFinite(m.seconds) ? m.seconds : '';
   $('dEst').value = Number.isFinite(m.estCost) ? m.estCost : '';
   $('dActual').value = Number.isFinite(m.actualCost) ? m.actualCost : '';
-  $('dPin').value = m.pin || ''; $('dProtect').checked = m.protect === true; $('dAssetVersion').value = m.assetVersion || ''; $('dFailReason').value = m.failReason || '';
+  detailPins = new Set(nodePins(n)); syncDetailPinBtns(); $('dProtect').checked = m.protect === true; $('dAssetVersion').value = m.assetVersion || ''; $('dFailReason').value = m.failReason || '';
   $('dDelete').textContent = m.protect ? '已锁定·删不掉' : '删除';
   const byId = Object.fromEntries(canvas.nodes.map(x => [x.id, x]));
   const up = canvas.edges.filter(e => e.to === n.id).map(e => byId[e.from]).filter(Boolean);
@@ -2006,7 +2035,7 @@ $('dSave').onclick = async () => {
       meta: { model: $('dModel').value.trim(), seconds: $('dSeconds').value === '' ? null : Number($('dSeconds').value),
         estCost: $('dEst').value === '' ? null : Number($('dEst').value),
         actualCost: $('dActual').value === '' ? null : Number($('dActual').value),
-        pin: $('dPin').value, protect: $('dProtect').checked, assetVersion: $('dAssetVersion').value.trim(),
+        pins: PIN_COLORS.filter(c => detailPins.has(c)), pin: PIN_COLORS.find(c => detailPins.has(c)) || '', protect: $('dProtect').checked, assetVersion: $('dAssetVersion').value.trim(),
         failReason: $('dStatus').value === 'failed' ? $('dFailReason').value.trim() : '' } }) });
     const dn = [...downstreamIds(n.id)].filter(id => id !== n.id).length;
     toast(dn ? `已保存；下游 ${dn} 个可能受影响，确认要重审就点「标下游待重审」` : '已保存');
@@ -2048,7 +2077,7 @@ async function duplicateNode() {
       type:n.type, title:n.title + '（副本）', content:n.content, url:n.url || '',
       status:'draft', x:n.x + 300, y:n.y + 60,
       meta:{ model:m.model || '', seconds:Number.isFinite(m.seconds)?m.seconds:null,
-        estCost:Number.isFinite(m.estCost)?m.estCost:null, actualCost:null, pin:m.pin || '', protect:false } }) });
+        estCost:Number.isFinite(m.estCost)?m.estCost:null, actualCost:null, pins:nodePins(n), pin:nodePins(n)[0] || '', protect:false } }) });
     for (const e of canvas.edges.filter(e => e.to === n.id))
       await api('/api/edges', { method:'POST', body: JSON.stringify({ from:e.from, to:copy.id, label:e.label || '' }) });
     selectedId = copy.id;
@@ -2072,7 +2101,7 @@ function copySelectedNodes() {
       oldId: n.id, type: n.type, title: n.title, content: n.content || '', url: n.url || '', x: n.x, y: n.y,
       meta: { model: m.model || '', seconds: Number.isFinite(m.seconds) ? m.seconds : null,
         estCost: Number.isFinite(m.estCost) ? m.estCost : null, actualCost: null,
-        pin: m.pin || '', protect: false, assetVersion: m.assetVersion || '' } }; }),
+        pins: nodePins(n), pin: nodePins(n)[0] || '', protect: false, assetVersion: m.assetVersion || '' } }; }),
     edges: canvas.edges.filter(e => idSet.has(e.from) && idSet.has(e.to)).map(e => ({ from: e.from, to: e.to, label: e.label || '' })),
   };
   pasteCount = 0;
@@ -2662,7 +2691,38 @@ $('searchInput').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.target.value = ''; searchQuery = ''; render(); e.target.blur(); }
 });
 $('statusFilter').onchange = (e) => { statusFilter = e.target.value; render(); };
-$('pinFilter').onchange = (e) => { pinFilter = e.target.value; render(); };
+/* Pin 组条+名单定位（学 TapNow 顶部 Pin 条按色分组、点组开列表点名定位）：住筛选行，不新增顶栏按钮 */
+function syncDetailPinBtns() { document.querySelectorAll('[data-dpin]').forEach(b => { const on = detailPins.has(b.dataset.dpin); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); }
+document.querySelectorAll('[data-dpin]').forEach(b => b.onclick = () => { detailPins.has(b.dataset.dpin) ? detailPins.delete(b.dataset.dpin) : detailPins.add(b.dataset.dpin); syncDetailPinBtns(); });
+function renderPinBar() {
+  const bar = $('pinBar'); if (!bar) return;
+  const counts = {}; for (const c of PIN_COLORS) counts[c] = canvas.nodes.filter(n => nodePins(n).includes(c)).length;
+  const none = canvas.nodes.filter(n => !nodePins(n).length).length;
+  const html = `<button type="button" class="pinChip ${!pinFilter ? 'on' : ''}" data-pin-chip="" title="看全部节点">全部标记</button>`
+    + PIN_COLORS.map(c => `<button type="button" class="pinChip ${pinFilter === c ? 'on' : ''} ${counts[c] ? '' : 'zero'}" data-pin-chip="${c}" title="${PIN_LABELS[c]}：${counts[c]} 个，点开名单点名定位，再点取消筛选"><span class="pinDot pin-${c}"></span>${PIN_LABELS[c].split('·')[1]} ${counts[c]}</button>`).join('')
+    + `<button type="button" class="pinChip ${pinFilter === 'none' ? 'on' : ''}" data-pin-chip="none" title="只看没打标记的节点">无标记 ${none}</button>`;
+  if (bar.innerHTML === html) return;
+  bar.innerHTML = html;
+  bar.querySelectorAll('[data-pin-chip]').forEach(b => b.onclick = () => {
+    const c = b.dataset.pinChip;
+    if (pinFilter === c) { pinFilter = ''; $('pinList').classList.remove('open'); render(); return; }
+    pinFilter = c; render();
+    if (PIN_COLORS.includes(c)) openPinList(c); else $('pinList').classList.remove('open');
+  });
+}
+function openPinList(color) {
+  const filterWasOpen = $('filterBar').classList.contains('open');
+  closeAllPanels('pinList'); if (filterWasOpen) $('filterBar').classList.add('open'); // Pin 条在筛选行里，开名单别把筛选行关掉
+  const list = canvas.nodes.filter(n => nodePins(n).includes(color)).sort(byShot);
+  const box = $('pinList');
+  box.innerHTML = `<div class="panelHead"><h3><span class="pinDot pin-${color}"></span> ${PIN_LABELS[color]} · ${list.length} 个</h3><button class="panelClose" id="pinListClose" title="关闭" aria-label="关闭">✕</button></div>`
+    + `<div class="sub">点名字跳到画布上那个节点；一个节点可同时带多色，这里只列带${PIN_LABELS[color]}的。</div>`
+    + (list.length ? list.map(n => `<button type="button" class="pinItem" data-pin-goto="${n.id}">${n.type === 'image' && n.url ? `<img src="${esc(n.url)}" alt="" loading="lazy" style="width:44px;height:32px;object-fit:cover;border-radius:8px">` : ''}<span class="grow">${esc(n.title)}</span>${pinDotsHtml(n)}<span>${LABELS[n.type] || n.type} · ${STATUS_LABELS[nodeStatus(n)]}</span></button>`).join('')
+      : '<div class="emptyState">当前画布还没有这个颜色的标记。点开节点，在详情里点亮颜色再保存。</div>');
+  box.classList.add('open');
+  $('pinListClose').onclick = () => box.classList.remove('open');
+  box.querySelectorAll('[data-pin-goto]').forEach(el => el.onclick = () => { box.classList.remove('open'); locateNode(el.dataset.pinGoto); });
+}
 $('batchClear').onclick = () => { multiIds.clear(); render(); };
 $('batchCompare').onclick = openCompare;
 /* 单节点下载源文件（学 TapNow 单文件打开节点用它自己的下载、LibTV 视频节点工具条下载箭头文件名取节点名）：手机没 Shift 多选也能下单个；只下本站 /assets/，外链提示不跳走画布 */
@@ -2703,7 +2763,9 @@ $('batchDownload').onclick = () => {
 $('cmpClose').onclick = closeCompare;
 $('compareBox').addEventListener('pointerdown', (ev) => { if (ev.target.id === 'compareBox') closeCompare(); });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeCompare(); });
-$('batchPinBtn').onclick = () => batchApply(() => ({ meta:{ pin:$('batchPin').value } }), '已批量打标记');
+$('batchPinBtn').onclick = () => { const c = $('batchPin').value;
+  batchApply((n) => { const pins = c ? [...new Set([...nodePins(n), c])] : [];
+    return { meta:{ pins, pin:pins[0] || '' } }; }, c ? '已批量加标记「' + PIN_LABELS[c] + '」（不覆盖已有色）' : '已批量清全部标记'); };
 $('batchStatusBtn').onclick = () => { const st = $('batchStatus').value;
   if (!['draft','review','failed'].includes(st)) { toast('批量只许草稿/待审/废片，已锁/已点头逐个点头', true); return; }
   batchApply(() => ({ status:st }), '已批量改状态为「' + STATUS_LABELS[st] + '」'); };
@@ -3362,7 +3424,7 @@ $('toolsBtn').onclick = (e) => { e.stopPropagation(); const m = $('toolsMenu'); 
 $('toolsMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('toolsMenu').classList.remove('open'); });
 document.addEventListener('click', (e) => { if (!e.target.closest('.toolsWrap')) $('toolsMenu').classList.remove('open'); });
 $('filterToggle').onclick = (e) => { e.stopPropagation(); const f = $('filterBar'); const willOpen = !f.classList.contains('open'); if (willOpen) openPanelOnly('filterBar'); f.classList.toggle('open', willOpen); };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('toolsMenu').classList.remove('open'); $('filterBar').classList.remove('open'); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('toolsMenu').classList.remove('open'); $('filterBar').classList.remove('open'); $('pinList').classList.remove('open'); } });
 
 $('chatBtn').onclick = () => { const el = $('chat'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('chat'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };
 $('createToggleBtn').onclick = () => { const el = $('createBar'); const willShow = el.classList.contains('forceHide') || (document.body.classList.contains('simple') && !el.classList.contains('showSimple')); if (willShow) { openPanelOnly('createBar'); el.classList.add('showSimple'); } else { el.classList.remove('showSimple'); el.classList.add('forceHide'); } };

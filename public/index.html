@@ -239,6 +239,11 @@
   #librarySearch { width:100%; margin-bottom:10px; }
   .libActions { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
   .libActions button { min-height:36px; }
+  /* 素材库四页签：素材/主体包/整组模板/回收站一次只看一类，不再一长页往下翻 */
+  .libTabs { display:flex; gap:4px; flex-wrap:wrap; margin:2px 0 12px; padding:4px; border-radius:14px; background:rgba(255,255,255,.06); }
+  .libTabs button { flex:1 1 auto; min-height:38px; padding:6px 8px; font-size:13px; border-radius:10px; background:transparent; white-space:nowrap; }
+  .libTabs button.on { background:rgba(255,212,121,.28); color:#ffe3a3; font-weight:700; }
+  .libSection { display:none; } .libSection.on { display:block; }
   .elRef { width:84px; text-align:center; }
   .elRef select { width:84px; min-height:32px; font-size:11px; margin-top:3px; }
   .elRefBtns { display:flex; gap:3px; justify-content:center; margin-top:3px; }
@@ -709,21 +714,32 @@
   <div class="sub">点一张卡，高亮它连到的所有下游镜头；再点取消。版本号在节点详情里填（定稿版如 v2）；四件套按标题关键词粗查：主图/三视图/表情/设定说明，缺哪件先补哪件再生成。</div>
   <div id="subjectList"></div></div>
 <div id="libraryPanel" class="panel"><div class="panelHead"><h3>素材库 · 跨画布复用</h3><button class="panelClose" data-close="libraryPanel" title="关闭" aria-label="关闭">✕</button></div>
+  <div class="libTabs" role="tablist" aria-label="素材库分类">
+    <button data-lib-tab="library" role="tab" title="单件素材：角色/场景/提示词快照，任何画布取用">素材 <span data-lib-count="library">0</span></button>
+    <button data-lib-tab="elements" role="tab" title="同一主体多张参考整包 @引用（定脸/三视图/服装分开锁）">主体包 <span data-lib-count="elements">0</span></button>
+    <button data-lib-tab="templates" role="tab" title="一组节点+内部连线整组套用到别的画布">整组模板 <span data-lib-count="templates">0</span></button>
+    <button data-lib-tab="trash" role="tab" title="删掉的节点在这里找回，恢复后草稿起步">回收站 <span data-lib-count="trash">0</span></button>
+  </div>
+  <input id="librarySearch" placeholder="搜素材/主体包/模板标题/内容/来源画布（页签数字是命中数）" autocomplete="off">
+  <div class="libSection" data-lib-section="library">
   <div class="sub">学 TapNow 素材库、LibTV 跨项目复用：节点详情或多选后「存入素材库」，任何画布都能取。放到画布的是副本、草稿起步，不继承已锁/已点头，审过再锁再连线，别混用旧版。</div>
-  <input id="librarySearch" placeholder="搜素材/主体包/模板标题/内容/来源画布" autocomplete="off">
   <div id="libraryList"></div>
-  <div class="menuGroup" style="margin-top:14px">主体参考包 · 同一主体多张参考整包引用</div>
+  </div>
+  <div class="libSection" data-lib-section="elements">
   <div class="sub">学 TapNow Elements、LibTV 身份与服装拆分：Shift 多选同一角色的定脸/三视图/服装/场景等参考，点批量条「存为主体参考包」，每张自动标角色；生成前「复制 @引用清单」贴进提示词或发给 agent，整包引用别逐张凑，换装只换服装那张、定脸那张全程不变。应用到画布全部草稿起步须重新审。自动标错角色不用整包重存：在下面逐张改角色、用 ← → 排序（定脸放前面）、✕ 移除单张，也能改名和「必须保留」；新参考不用重存整包：电脑 Shift 多选、或手机点选单个节点（不用 Shift），再打开这里点对应包的「把选中节点加入此包」，已在包里的自动跳过；手机也能点选一个节点先「用选中节点新建主体参考包」，之后逐个点选追加。改完 @引用清单自动更新。</div>
   <div id="elementList"></div>
-  <div class="menuGroup" style="margin-top:14px">整组模板 · 一组节点+内部连线一起复用</div>
+  </div>
+  <div class="libSection" data-lib-section="templates">
   <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
   <div id="templateList"></div>
-  <div class="menuGroup" id="trashHead" style="margin-top:14px">历史回收站 · 删掉的节点找回</div>
+  </div>
+  <div class="libSection" data-lib-section="trash">
   <div class="sub">学 TapNow History、LibTV 生成历史：节点删掉后先存这里（最多 100 个），按类型和来源画布筛、按删除日期分组，勾选几个一起恢复或下载源文件做本地备份；恢复到当前画布、草稿起步须重新审，不继承已锁/已点头，连线要手动重连。彻底删除就真没了。</div>
   <input id="trashSearch" placeholder="搜回收站标题/内容/来源画布/谁删的" autocomplete="off">
   <div class="commentTools" id="trashFilters" style="margin-top:8px"></div>
   <div class="commentTools" id="trashBatch" style="display:none"></div>
-  <div id="trashList"></div></div>
+  <div id="trashList"></div>
+  </div></div>
 <div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；预览里也能标废/取消重跑（点两次确认防误触，只标问题这一格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
   <div id="shotGrid"></div></div>
@@ -2380,7 +2396,31 @@ $('minimap').addEventListener('pointerdown', (ev) => {
 
 
 /* 素材库（学 TapNow Library 存/取、LibTV 跨项目复用同一套定妆场景）：
-   存的是快照，取到当前画布是草稿副本，不继承已锁/已点头，防绕闸门混用旧版 */
+   存的是快照，取到当前画布是草稿副本，不继承已锁/已点头，防绕闸门混用旧版。
+   面板四页签（素材/主体包/整组模板/回收站）一次只看一类：功能堆一长页要翻半天，
+   页签带计数，搜词时前三页签数字变命中数，命中在别页签也看得见。 */
+let libraryTab = 'library';
+function setLibraryTab(tab) {
+  if (!['library','elements','templates','trash'].includes(tab)) tab = 'library';
+  libraryTab = tab;
+  document.querySelectorAll('[data-lib-tab]').forEach(b => { const on = b.dataset.libTab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  document.querySelectorAll('[data-lib-section]').forEach(sec => sec.classList.toggle('on', sec.dataset.libSection === tab));
+  $('librarySearch').style.display = tab === 'trash' ? 'none' : ''; /* 回收站有自己的搜索框 */
+  $('libraryPanel').scrollTop = 0;
+}
+function updateLibraryTabCounts() {
+  const q = (($('librarySearch') || {}).value || '').trim().toLowerCase();
+  const hit = parts => !q || parts.join(' ').toLowerCase().includes(q);
+  const counts = {
+    library: (canvas.library || []).filter(it => hit([it.title, it.content, it.sourceCanvasName, LABELS[it.type] || it.type, it.savedBy])).length,
+    elements: (canvas.elements || []).filter(el => hit([el.name, el.preserve, el.sourceCanvasName, el.savedBy, ...(el.refs || []).map(r => r.title + ' ' + r.role)])).length,
+    templates: (canvas.templates || []).filter(t => hit([t.name, t.description, t.sourceCanvasName, t.savedBy, ...(t.nodes || []).map(n => n.title)])).length,
+    trash: (canvas.trash || []).length,
+  };
+  document.querySelectorAll('[data-lib-count]').forEach(el => { el.textContent = counts[el.dataset.libCount] ?? 0; });
+}
+document.querySelectorAll('[data-lib-tab]').forEach(b => { b.onclick = () => setLibraryTab(b.dataset.libTab); });
+setLibraryTab('library');
 function renderLibrary() {
   const q = ($('librarySearch').value || '').trim().toLowerCase();
   const items = (canvas.library || []).filter(it => !q || [it.title, it.content, it.sourceCanvasName, LABELS[it.type] || it.type, it.savedBy].join(' ').toLowerCase().includes(q));
@@ -2405,6 +2445,7 @@ function renderLibrary() {
   }; });
   renderElements(q);
   renderTemplates(q);
+  updateLibraryTabCounts();
 }
 const ELEMENT_ROLES = ['定脸','三视图/体型','表情','服装造型','场景','道具','只借光线色调','声音参考','设定说明','参考'];
 async function patchElement(el, patch, okMsg) {
@@ -2433,7 +2474,7 @@ function renderElements(q) {
     <div class="d">${(el.refs || []).length} 张参考 · 来自「${esc(el.sourceCanvasName || '未知画布')}」· ${esc(el.savedBy || '')} 存入${el.updatedBy ? ' · ' + esc(el.updatedBy) + ' 改过' : ''}${el.preserve ? '<br>必须保留：' + esc(el.preserve) : ''}<br>逐张改角色、← → 排序（定脸放前面）、✕ 移除单张；原画布节点不动。</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${(el.refs || []).map((r, ri) => `<span class="elRef">${r.url && r.type !== 'audio' && r.type !== 'video' ? `<img src="${esc(r.url)}" alt="" loading="lazy" decoding="async" style="width:56px;height:56px;object-fit:cover;border-radius:10px;display:block;margin:0 auto">` : `<span style="display:block;width:56px;height:56px;line-height:56px;border-radius:10px;background:rgba(255,255,255,.08);margin:0 auto">${esc(LABELS[r.type] || r.type)}</span>`}<span style="font-size:11px;color:#93a0d8;display:block;min-height:28px">${ri + 1}. ${esc(String(r.title).slice(0, 16))}</span><select data-el-role="${el.id}" data-ref-idx="${ri}" title="这张参考的角色，标错就改这里">${ELEMENT_ROLES.map(role => `<option value="${role}"${role === r.role ? ' selected' : ''}>${role}</option>`).join('')}</select><span class="elRefBtns"><button data-el-move="${el.id}" data-ref-idx="${ri}" data-dir="-1" ${ri === 0 ? 'disabled' : ''} title="往前挪一位">←</button><button data-el-move="${el.id}" data-ref-idx="${ri}" data-dir="1" ${ri === (el.refs || []).length - 1 ? 'disabled' : ''} title="往后挪一位">→</button><button data-el-refdel="${el.id}" data-ref-idx="${ri}" title="只从参考包移除这一张，不删画布节点">✕</button></span></span>`).join('')}</div>
     <div class="libActions"><button data-el-copy="${el.id}" title="复制 @引用清单，贴进提示词或发给 agent 整包引用">复制 @引用清单</button><button data-el-addselected="${el.id}" title="电脑 Shift 多选、或手机点选单个节点后，再点这里加入此包，不用整包重存">${addLabel}</button><button data-el-edit="${el.id}" title="改主体名和必须保留的细节">改名/必须保留</button><button data-el-apply="${el.id}" title="汇总节点+各参考按角色连线放到当前画布，全部草稿起步">放到当前画布</button><button data-el-del="${el.id}" title="只删参考包，不删任何画布上的节点">删除参考包</button></div></div></div>`).join('')
-    : '<div class="emptyState">' + ((canvas.elements || []).length ? '没搜到这个主体参考包，换个词试试。' : '还没有主体参考包。电脑 Shift 多选同一角色的定脸/三视图/服装等参考点批量条「存为主体参考包」；手机点选一个节点打开这里，用选中节点先建包再逐个追加。以后每镜整包 @引用，脸和衣服分开锁不容易变脸。') + '</div>');
+    : '<div class="emptyState">' + ((canvas.elements || []).length ? '没搜到这个主体参考包，换个词试试。' : '还没有主体参考包。电脑 Shift 多选同一角色的定脸/三视图/服装等参考点批量条「存为主体参考包」；手机点选一个节点打开素材库主体包页签，用选中节点先建包再逐个追加。以后每镜整包 @引用，脸和衣服分开锁不容易变脸。') + '</div>');
   const refsPayload = (el, refs) => ({ refs: refs.map(r => ({ id: r.id, role: r.role })) });
   $('elementList').querySelectorAll('[data-el-role]').forEach(sel => { sel.onchange = async () => {
     const el = (canvas.elements || []).find(x => x.id === sel.dataset.elRole); if (!el) return;
@@ -2474,14 +2515,14 @@ function renderElements(q) {
     if (preserve === null) return;
     try {
       const el = await api('/api/elements', { method:'POST', body: JSON.stringify({ name: name.trim(), preserve: preserve.trim(), nodeIds: ids }) });
-      toast('已用选中节点建主体参考包 @' + el.name + '；再点选下一张参考、打开素材库点「把选中节点加入此包」逐个追加');
+      toast('已用选中节点建主体参考包 @' + el.name + '；再点选下一张参考、打开素材库主体包页签点「把选中节点加入此包」逐个追加');
       renderLibrary();
     } catch (e) { toast(e.message, true); }
   }; });
   $('elementList').querySelectorAll('[data-el-addselected]').forEach(b => { b.onclick = async () => {
     const el = (canvas.elements || []).find(x => x.id === b.dataset.elAddselected); if (!el) return;
     const ids = elementAddIds();
-    if (!ids.length) { toast('先关掉素材库，在画布点选一个节点（手机）或 Shift 多选（电脑），再打开素材库点这里', true); return; }
+    if (!ids.length) { toast('先关掉素材库，在画布点选一个节点（手机）或 Shift 多选（电脑），再打开素材库主体包页签点这里', true); return; }
     const titles = ids.map(id => { const n = (canvas.nodes || []).find(x => x.id === id); return n ? n.title : id; });
     if (!confirm('把当前选中的 ' + ids.length + ' 个节点加入 @' + el.name + '？\n' + titles.join('、') + '\n已在包里的自动跳过，原画布节点不动，@引用清单会更新。')) return;
     const before = (el.refs || []).length;
@@ -2517,7 +2558,7 @@ $('batchElement').onclick = async () => {
   if (preserve === null) return;
   try {
     const el = await api('/api/elements', { method:'POST', body: JSON.stringify({ name: name.trim(), preserve: preserve.trim(), nodeIds: ids }) });
-    toast('已存为主体参考包 @' + el.name + '（' + el.refs.map(r => r.role).join('/') + '），工具→素材库（L）里复制 @引用清单');
+    libraryTab = 'elements'; toast('已存为主体参考包 @' + el.name + '（' + el.refs.map(r => r.role).join('/') + '），工具→素材库（L）主体包页签里复制 @引用清单');
   } catch (e) { toast(e.message, true); }
 };
 function renderTemplates(q) {
@@ -2548,12 +2589,12 @@ $('batchTemplate').onclick = async () => {
   if (!name || !name.trim()) return;
   try {
     const tpl = await api('/api/templates', { method:'POST', body: JSON.stringify({ name: name.trim(), nodeIds: ids }) });
-    toast('已存为整组模板「' + tpl.name + '」（' + tpl.nodes.length + ' 节点 ' + tpl.edges.length + ' 连线），工具→素材库（L）里应用到别的画布');
+    libraryTab = 'templates'; toast('已存为整组模板「' + tpl.name + '」（' + tpl.nodes.length + ' 节点 ' + tpl.edges.length + ' 连线），工具→素材库（L）整组模板页签里应用到别的画布');
   } catch (e) { toast(e.message, true); }
 };
 async function saveNodeToLibrary(nodeId) {
   const item = await api('/api/library', { method:'POST', body: JSON.stringify({ nodeId }) });
-  toast(item.existed ? '素材库里已经有这份一模一样的快照了，没重复存' : '已存入素材库，任何画布点工具→素材库（L）都能取');
+  libraryTab = 'library'; toast(item.existed ? '素材库里已经有这份一模一样的快照了，没重复存' : '已存入素材库，任何画布点工具→素材库（L）都能取');
   return item;
 }
 $('dLibrary').onclick = async () => { if (selectedId) { try { await saveNodeToLibrary(selectedId); } catch (e) { toast(e.message, true); } } };
@@ -2569,9 +2610,9 @@ document.addEventListener('keydown', (ev) => {
   const t = ev.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   if (!token || $('join').style.display !== 'none') return;
-  togglePanel('libraryPanel', () => { renderLibrary(); renderTrash(); });
+  togglePanel('libraryPanel', () => { setLibraryTab(libraryTab); renderLibrary(); renderTrash(); });
 });
-$('libraryBtn').onclick = () => togglePanel('libraryPanel', () => { renderLibrary(); renderTrash(); });
+$('libraryBtn').onclick = () => togglePanel('libraryPanel', () => { setLibraryTab(libraryTab); renderLibrary(); renderTrash(); });
 /* 历史回收站（学 TapNow History 按类型/项目筛选多选找回、LibTV 生成历史按日期分组下载本地备份）：
    就地升级原面板不新增入口；多选恢复全部草稿起步、下载只下本站源文件 */
 let trashType = 'all', trashScope = 'all';
@@ -2663,13 +2704,14 @@ function renderTrash() {
     try { await api('/api/trash/' + b.dataset.trashDel, { method:'DELETE' }); toast('已彻底删除，恢复不了了'); }
     catch (e) { toast(e.message, true); }
   }; });
+  updateLibraryTabCounts();
 }
 $('trashSearch').addEventListener('input', renderTrash);
 $('trashBtn').onclick = () => {
   const panel = $('libraryPanel');
   if (!panel.classList.contains('open')) { openPanelOnly('libraryPanel'); panel.classList.add('open'); }
+  setLibraryTab('trash');
   renderLibrary(); renderTrash();
-  $('trashHead').scrollIntoView({ behavior:'smooth', block:'start' });
 };
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => { const el = $(b.dataset.close); if (el) { el.classList.remove('open'); if (b.dataset.close === 'presencePanel') el.style.display = 'none'; } }; });
 /* 手机底部抽屉下滑收起：只在面板滚到顶、从顶部把手区往下滑时触发，

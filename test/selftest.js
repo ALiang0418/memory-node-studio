@@ -320,7 +320,8 @@ async function main() {
     check('删模板后应用404（画布节点不动）', tplDel.status === 200 && tplApplyGone.status === 404);
 
     console.log('[历史回收站]');
-    check('页面含历史回收站（删掉找回/恢复草稿/彻底删除）', html.includes('id="trashBtn"') && html.includes('历史回收站 · 删掉的节点找回') && html.includes('renderTrash') && html.includes('恢复到当前画布') && html.includes('会进历史回收站'));
+    check('页面含历史回收站（删掉找回/恢复草稿/彻底删除）', html.includes('id="trashBtn"') && html.includes('data-lib-tab="trash"') && html.includes('renderTrash') && html.includes('恢复到当前画布') && html.includes('会进历史回收站'));
+    check('素材库四页签（素材/主体包/整组模板/回收站一次只看一类+计数+回收站直达）', ['library','elements','templates','trash'].every(t => html.includes('data-lib-tab="' + t + '"') && html.includes('data-lib-section="' + t + '"') && html.includes('data-lib-count="' + t + '"')) && html.includes('setLibraryTab') && html.includes('updateLibraryTabCounts') && html.includes("setLibraryTab('trash')") && html.includes('.libSection.on'));
     check('回收站按类型/画布筛选+日期分组+多选一起恢复下载', html.includes('id="trashFilters"') && html.includes('data-trash-type') && html.includes('data-trash-scope') && html.includes('trashDayLabel') && html.includes('一起恢复到当前画布') && html.includes('trashBatchDownload'));
     const trashNode = await req('/api/nodes', { method: 'POST', headers: auth, body: JSON.stringify({ type: 'image', title: '误删的定妆图', content: '主角正脸 v2', status: 'locked', meta: { model: 'Seedream', actualCost: 0.13, assetVersion: 'v2' } }) });
     const trashDel = await req('/api/nodes/' + trashNode.data.id, { method: 'DELETE', headers: auth });

@@ -21,8 +21,14 @@
   /* 工具下拉：次要功能按创作流程分组收纳，顶栏只留常用 */
   .toolsWrap { position:relative; }
   #toolsMenu { position:absolute; right:0; top:calc(100% + 8px); width:248px; max-width:calc(100vw - 20px); display:none;
+    max-height:calc(100dvh - 76px); overflow-y:auto; overscroll-behavior:contain;
     background:#121838f8; border:1px solid #4a5ac0; border-radius:14px; padding:10px; box-shadow:0 16px 48px #000c; z-index:46; }
   #toolsMenu.open { display:block; }
+  /* 工具菜单功能多了：顶部常驻搜功能，菜单自己滚，不再顶出屏幕（界面整理，不加顶栏按钮） */
+  #toolsSearch { position:sticky; top:-12px; z-index:2; width:100%; margin:-2px 0 6px; padding:10px 12px; border-radius:12px;
+    background:rgba(18,24,56,.96); }
+  #toolsEmpty { display:none; padding:14px 10px; font-size:13px; color:#93a0d8; text-align:center; }
+  #toolsMenu .menuHide { display:none !important; }
   .menuGroup { font-size:11px; color:#7f8cd6; letter-spacing:.1em; margin:8px 4px 4px; }
   .menuGroup:first-child { margin-top:0; }
   #toolsMenu button { display:block; width:100%; text-align:left; margin:3px 0; background:#1a2250; }
@@ -551,6 +557,8 @@
     <div class="toolsWrap">
       <button id="toolsBtn" title="创作查看、画布操作、导出与接入都在这里">工具 ▾</button>
       <div id="toolsMenu">
+        <input id="toolsSearch" type="search" placeholder="搜功能，如：备份 / 宫格 / 批注" title="输入关键词只留相关功能，清空恢复全部；菜单可上下滚动" aria-label="搜工具功能">
+        <div id="toolsEmpty">没找到这个功能，换个词试试（如备份、字幕、素材）</div>
         <div class="menuGroup">创作查看</div>
         <button id="subjectBtn" title="只看资产角色卡，点资产看它被哪些镜头引用">主体库</button>
         <button id="libraryBtn" title="跨画布素材库：存好的角色/场景/提示词放到当前画布复用（快捷键 L）">素材库 L</button>
@@ -565,7 +573,7 @@
           </select>
           <button id="styleBtn" title="生成一张风格卡节点，连到分镜当约束">＋ 风格卡</button>
         </div>
-        <div class="menuGroup">画布</div>
+        <div class="menuGroup">画布与协作</div>
         <button id="fitBtn" title="缩放平移到能看见全部节点（快捷键 F）">看全图 F</button>
         <button id="pasteBtn" title="把刚复制的节点（Ctrl+C 复制选中/多选，含内部连线）粘贴到当前画布视野中心，全部草稿起步不继承已锁/已点头（学 TapNow 复制粘贴节点）">粘贴复制的节点 Ctrl+V</button>
         <button id="presenceBtn" title="查看在线成员，可移除">在线成员</button>
@@ -577,10 +585,11 @@
         <button id="renameCanvasBtn" title="给当前画布改名">重命名画布</button>
         <button id="tourBtn" title="新手引导，可跳过、可重看">？ 新手引导</button>
         <button id="createToggleBtn" title="显示/收起创作对话框">创作对话框</button>
-        <div class="menuGroup">导出与接入（全部画布）</div>
+        <div class="menuGroup">导出与字幕</div>
         <button id="shotTableBtn" title="导出分镜/预算表 Markdown，含一致性检查与待重跑清单">导出分镜表</button>
         <button id="srtBtn" title="从音频/分镜节点的台词导出字幕 SRT：写了时间码按时间码，没写按镜号顺序和秒数估时，进剪辑软件再校时">导出字幕 SRT</button>
         <button id="srtImportBtn" title="把剪辑软件里校好时间的 SRT 贴回来，按台词匹配写回音频/分镜节点，下次导出直接用真时间码">字幕校时回写</button>
+        <div class="menuGroup">备份与接入（导出与接入 · 全部画布）</div>
         <button id="exportGzipBtn" title="推荐：和完整备份内容一样（含全部图片/音频文件），gzip 压缩后体积小约四分之一，导回时选这个 .json.gz 文件原样导入即可">导出压缩完整备份（.json.gz，推荐）</button>
         <button id="exportBtn" title="完整备份：含全部图片/音频文件，体积大但能灾难恢复（防免费档丢数据）">导出完整备份（含文件）</button>
         <button id="exportLiteBtn" title="轻量备份：只存节点/连线/聊天结构和资产清单，不含图片音频本体，体积小；只能在资产还在时恢复结构，不能代替完整备份">导出轻量备份（不含文件）</button>
@@ -3328,7 +3337,28 @@ applyMode();
 $('modeBtn').onclick = () => { simpleMode = !simpleMode; applyMode(); toast(simpleMode ? '简洁模式：常用操作常驻，低频在工具菜单' : '完整模式：全部界面显示'); };
 $('searchBtn').onclick = () => { document.body.classList.toggle('searchOpen'); if (document.body.classList.contains('searchOpen')) $('searchInput').focus(); };
 /* 工具菜单开关（第四轮恢复：第三轮去重误删此段导致工具栏打不开） */
-$('toolsBtn').onclick = (e) => { e.stopPropagation(); const m = $('toolsMenu'); const willOpen = !m.classList.contains('open'); if (willOpen) openPanelOnly('toolsMenu'); m.classList.toggle('open', willOpen); };
+/* 菜单内搜功能：按按钮文字+说明过滤，空分组一起藏；只整理摆放，不动各功能本身 */
+function filterToolsMenu() {
+  const q = $('toolsSearch').value.trim().toLowerCase();
+  const menu = $('toolsMenu'); let visible = 0;
+  for (const el of menu.children) {
+    if (el.id === 'toolsSearch' || el.id === 'toolsEmpty' || el.classList.contains('menuGroup')) continue;
+    const hay = ((el.textContent || '') + ' ' + (el.title || '') + ' ' + [...el.querySelectorAll('button,option')].map(x => x.textContent + ' ' + (x.title || '')).join(' ')).toLowerCase();
+    const show = !q || hay.includes(q);
+    el.classList.toggle('menuHide', !show); if (show) visible++;
+  }
+  let group = null, groupVisible = false;
+  const flushGroup = () => { if (group) group.classList.toggle('menuHide', !groupVisible); };
+  for (const el of menu.children) {
+    if (el.classList.contains('menuGroup')) { flushGroup(); group = el; groupVisible = false; }
+    else if (group && el.id !== 'toolsSearch' && el.id !== 'toolsEmpty' && !el.classList.contains('menuHide')) groupVisible = true;
+  }
+  flushGroup();
+  $('toolsEmpty').style.display = visible ? 'none' : 'block';
+}
+$('toolsSearch').addEventListener('input', filterToolsMenu);
+$('toolsSearch').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { const first = [...$('toolsMenu').querySelectorAll('button')].find(b => !b.closest('.menuHide')); if (first) first.click(); } });
+$('toolsBtn').onclick = (e) => { e.stopPropagation(); const m = $('toolsMenu'); const willOpen = !m.classList.contains('open'); if (willOpen) { openPanelOnly('toolsMenu'); $('toolsSearch').value = ''; filterToolsMenu(); m.scrollTop = 0; } m.classList.toggle('open', willOpen); if (willOpen && innerWidth > 860) setTimeout(() => $('toolsSearch').focus(), 30); };
 $('toolsMenu').addEventListener('click', (e) => { if (e.target.closest('button')) $('toolsMenu').classList.remove('open'); });
 document.addEventListener('click', (e) => { if (!e.target.closest('.toolsWrap')) $('toolsMenu').classList.remove('open'); });
 $('filterToggle').onclick = (e) => { e.stopPropagation(); const f = $('filterBar'); const willOpen = !f.classList.contains('open'); if (willOpen) openPanelOnly('filterBar'); f.classList.toggle('open', willOpen); };

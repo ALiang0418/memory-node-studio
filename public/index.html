@@ -706,8 +706,10 @@
   <div class="sub">学 TapNow Templates：Shift 多选一组节点点「存为整组模板」，应用时整组加到当前画布（不替换现有内容）、内部连线保留、全部草稿起步须重新审；连到组外的线不带。</div>
   <div id="templateList"></div>
   <div class="menuGroup" id="trashHead" style="margin-top:14px">历史回收站 · 删掉的节点找回</div>
-  <div class="sub">学 TapNow History：节点删掉后先存这里（最多 100 个），刷新、换设备也能恢复；恢复到当前画布、草稿起步须重新审，不继承已锁/已点头，连线要手动重连。彻底删除就真没了。</div>
+  <div class="sub">学 TapNow History、LibTV 生成历史：节点删掉后先存这里（最多 100 个），按类型和来源画布筛、按删除日期分组，勾选几个一起恢复或下载源文件做本地备份；恢复到当前画布、草稿起步须重新审，不继承已锁/已点头，连线要手动重连。彻底删除就真没了。</div>
   <input id="trashSearch" placeholder="搜回收站标题/内容/来源画布/谁删的" autocomplete="off">
+  <div class="commentTools" id="trashFilters" style="margin-top:8px"></div>
+  <div class="commentTools" id="trashBatch" style="display:none"></div>
   <div id="trashList"></div></div>
 <div id="gridPanel" class="panel"><div class="panelHead"><h3>分镜宫格</h3><button class="panelClose" data-close="gridPanel" title="关闭" aria-label="关闭">✕</button></div>
   <div class="sub">分镜/图片按镜号排（没镜号按创建时间）。点图或「放大预览」逐格审（← → 切上一格/下一格，可回宫格）；预览里也能标废/取消重跑（点两次确认防误触，只标问题这一格）；点「定位」跳回画布；单格「标废重跑」只标记进待重跑清单，不真生成、不花钱。</div>
@@ -2557,17 +2559,85 @@ document.addEventListener('keydown', (ev) => {
   togglePanel('libraryPanel', () => { renderLibrary(); renderTrash(); });
 });
 $('libraryBtn').onclick = () => togglePanel('libraryPanel', () => { renderLibrary(); renderTrash(); });
-/* 历史回收站（学 TapNow History）：删掉的节点快照找回，恢复草稿起步、连线手动重连 */
+/* 历史回收站（学 TapNow History 按类型/项目筛选多选找回、LibTV 生成历史按日期分组下载本地备份）：
+   就地升级原面板不新增入口；多选恢复全部草稿起步、下载只下本站源文件 */
+let trashType = 'all', trashScope = 'all';
+const trashSelected = new Set();
+const TRASH_TYPES = [['all','全部'],['image','图片'],['video','视频'],['audio','音频'],['text','文字节点']];
+function trashKind(it) { return ['image','video','audio'].includes(it.type) ? it.type : 'text'; }
+function trashDayLabel(ts) {
+  const d = new Date(ts || 0), nowD = new Date();
+  const day = x => x.getFullYear() + '-' + String(x.getMonth()+1).padStart(2,'0') + '-' + String(x.getDate()).padStart(2,'0');
+  const y = new Date(nowD); y.setDate(y.getDate() - 1);
+  if (day(d) === day(nowD)) return '今天删除';
+  if (day(d) === day(y)) return '昨天删除';
+  return day(d) + ' 删除';
+}
 function renderTrash() {
+  const all = canvas.trash || [];
+  for (const id of [...trashSelected]) if (!all.some(it => it.id === id)) trashSelected.delete(id);
+  const counts = { all: all.length };
+  for (const it of all) counts[trashKind(it)] = (counts[trashKind(it)] || 0) + 1;
+  const hereCount = all.filter(it => it.sourceCanvasId === currentCanvasId).length;
+  $('trashFilters').innerHTML =
+    TRASH_TYPES.map(([k,label]) => `<button data-trash-type="${k}" class="${trashType===k?'on':''}" title="只看${label}">${label} ${counts[k]||0}</button>`).join('') +
+    `<button data-trash-scope="all" class="${trashScope==='all'?'on':''}" title="全部画布删掉的都看">全部画布</button>` +
+    `<button data-trash-scope="here" class="${trashScope==='here'?'on':''}" title="只看原在当前画布删掉的">本画布 ${hereCount}</button>`;
+  $('trashFilters').querySelectorAll('[data-trash-type]').forEach(b => { b.onclick = () => { trashType = b.dataset.trashType; renderTrash(); }; });
+  $('trashFilters').querySelectorAll('[data-trash-scope]').forEach(b => { b.onclick = () => { trashScope = b.dataset.trashScope; renderTrash(); }; });
+  const sel = all.filter(it => trashSelected.has(it.id));
+  const batch = $('trashBatch');
+  batch.style.display = sel.length ? '' : 'none';
+  batch.innerHTML = sel.length ? `<span style="align-self:center;font-size:12px;color:#ffd479">已勾 ${sel.length} 个</span>
+    <button id="trashBatchRestore" title="勾选的一起恢复到当前画布，错位排开，全部草稿起步须重新审">一起恢复到当前画布</button>
+    <button id="trashBatchDownload" title="只下本站自托管的源文件到本地备份，外链/文字节点跳过">下载源文件</button>
+    <button id="trashBatchDel" title="勾选的快照一起彻底删除，恢复不了">一起彻底删除</button>
+    <button id="trashBatchClear">取消勾选</button>` : '';
+  if (sel.length) {
+    $('trashBatchClear').onclick = () => { trashSelected.clear(); renderTrash(); };
+    $('trashBatchRestore').onclick = async () => {
+      let ok = 0, fail = 0;
+      for (const [i, it] of sel.entries()) {
+        try { await api('/api/trash/' + it.id + '/restore', { method:'POST', body: JSON.stringify({ canvasId: currentCanvasId,
+          x:(innerWidth/2 - pan.x) / zoom - 110 + (i % 4) * 250, y:(innerHeight/2 - pan.y) / zoom - 60 + Math.floor(i / 4) * 220 }) }); ok++; trashSelected.delete(it.id); }
+        catch (e) { fail++; }
+      }
+      toast(`已一起恢复 ${ok} 个到当前画布（草稿，审过再锁、手动重连线）` + (fail ? `，${fail} 个没成（可能已被别人恢复/删除）` : ''), !!fail);
+      if (ok) $('libraryPanel').classList.remove('open');
+    };
+    $('trashBatchDownload').onclick = () => {
+      const seen = new Set(), list = sel.filter(it => isSelfHosted(it) && !seen.has(it.url) && seen.add(it.url));
+      if (!list.length) { toast('勾选的里面没有本站自托管源文件（外链/文字节点不直接下）', true); return; }
+      list.forEach((it, i) => setTimeout(() => downloadNodeSource(it), i * 400));
+      toast('正在逐个下载 ' + list.length + ' 个源文件到本地备份' + (sel.length > list.length ? '，其余 ' + (sel.length - list.length) + ' 个没源文件/外链/重复已跳过' : ''));
+    };
+    $('trashBatchDel').onclick = async () => {
+      if (!confirm('彻底删除勾选的 ' + sel.length + ' 份回收站快照？删了就恢复不了。')) return;
+      let ok = 0, fail = 0;
+      for (const it of sel) { try { await api('/api/trash/' + it.id, { method:'DELETE' }); ok++; trashSelected.delete(it.id); } catch (e) { fail++; } }
+      toast(`已彻底删除 ${ok} 份快照` + (fail ? `，${fail} 份没成` : ''), !!fail); renderTrash();
+    };
+  }
   const q = (($('trashSearch') || {}).value || '').trim().toLowerCase();
-  const items = (canvas.trash || []).filter(it => !q || [it.title, it.content, it.sourceCanvasName, it.deletedBy, LABELS[it.type] || it.type].join(' ').toLowerCase().includes(q));
-  $('trashList').innerHTML = items.length ? items.map(it => `<div class="subjectCard">
-    ${it.url && it.type !== 'audio' && it.type !== 'video' ? `<img src="${esc(it.url)}" alt="" loading="lazy" decoding="async">` : ''}
-    <div style="flex:1;min-width:0"><div class="t">${esc(it.title)}<span class="badge badge-draft">${LABELS[it.type] || it.type}</span>${it.meta && it.meta.assetVersion ? ' <span class="verTag">版 ' + esc(it.meta.assetVersion) + '</span>' : ''}</div>
+  const items = all.filter(it => (trashType === 'all' || trashKind(it) === trashType)
+    && (trashScope === 'all' || it.sourceCanvasId === currentCanvasId)
+    && (!q || [it.title, it.content, it.sourceCanvasName, it.deletedBy, LABELS[it.type] || it.type].join(' ').toLowerCase().includes(q)));
+  let lastDay = '';
+  $('trashList').innerHTML = items.length ? items.map(it => {
+    const dayLabel = trashDayLabel(it.deletedAt);
+    const head = dayLabel !== lastDay ? `<div class="menuGroup" style="margin-top:10px">${esc(dayLabel)}</div>` : '';
+    lastDay = dayLabel;
+    return head + `<div class="subjectCard">
+    ${it.url && it.type === 'video' ? `<video src="${esc(it.url)}" preload="metadata" muted playsinline style="width:72px;height:54px;object-fit:cover;border-radius:8px"></video>`
+      : it.url && it.type !== 'audio' ? `<img src="${esc(it.url)}" alt="" loading="lazy" decoding="async">` : ''}
+    <div style="flex:1;min-width:0"><div class="t"><label style="cursor:pointer" title="勾选后可一起恢复/下载/彻底删除"><input type="checkbox" data-trash-check="${it.id}" ${trashSelected.has(it.id)?'checked':''}> ${esc(it.title)}</label><span class="badge badge-draft">${LABELS[it.type] || it.type}</span>${it.meta && it.meta.assetVersion ? ' <span class="verTag">版 ' + esc(it.meta.assetVersion) + '</span>' : ''}</div>
     <div class="d">原在「${esc(it.sourceCanvasName || '未知画布')}」· 删前${STATUS_LABELS[it.originalStatus] || '草稿'} · ${esc(it.deletedBy || '')} 删除${metaLine(it) ? ' · ' + esc(metaLine(it)) : ''}<br>${esc(String(it.content || '').slice(0, 90))}</div>
     ${it.type === 'audio' && it.url ? `<audio src="${esc(it.url)}" controls preload="none" style="width:100%;margin-top:6px"></audio>` : ''}
-    <div class="libActions"><button data-trash-restore="${it.id}" title="恢复到当前画布，草稿起步，审过再锁再连线">恢复到当前画布</button><button data-trash-del="${it.id}" title="彻底删除这份快照，恢复不了">彻底删除</button></div></div></div>`).join('')
-    : '<div class="emptyState">' + ((canvas.trash || []).length ? '没搜到这个节点，换个词试试。' : '回收站是空的。以后删掉的节点先存这里，误删了能找回。') + '</div>';
+    <div class="libActions"><button data-trash-restore="${it.id}" title="恢复到当前画布，草稿起步，审过再锁再连线">恢复到当前画布</button>${isSelfHosted(it) ? `<button data-trash-download="${it.id}" title="下载源文件到本地备份">下载源文件</button>` : ''}<button data-trash-del="${it.id}" title="彻底删除这份快照，恢复不了">彻底删除</button></div></div></div>`;
+  }).join('')
+    : '<div class="emptyState">' + (all.length ? '这个筛选下没有节点，换个类型/画布或搜词试试。' : '回收站是空的。以后删掉的节点先存这里，误删了能找回。') + '</div>';
+  $('trashList').querySelectorAll('[data-trash-check]').forEach(c => { c.onchange = () => { c.checked ? trashSelected.add(c.dataset.trashCheck) : trashSelected.delete(c.dataset.trashCheck); renderTrash(); }; });
+  $('trashList').querySelectorAll('[data-trash-download]').forEach(b => { b.onclick = () => downloadNodeSource(all.find(x => x.id === b.dataset.trashDownload)); });
   $('trashList').querySelectorAll('[data-trash-restore]').forEach(b => { b.onclick = async () => {
     try {
       const node = await api('/api/trash/' + b.dataset.trashRestore + '/restore', { method:'POST', body: JSON.stringify({ canvasId: currentCanvasId, x:(innerWidth/2 - pan.x) / zoom - 110, y:(innerHeight/2 - pan.y) / zoom - 60 }) });
